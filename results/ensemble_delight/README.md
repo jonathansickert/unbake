@@ -1,4 +1,5 @@
-Results of the branch on all 80 inputs (seed 42 unless an ensemble).
+Summaries of runs on the first version of the dataset (10 objects x 8 lightings = 80 inputs; seed 42 unless an
+ensemble). The per-input metrics files are on the branch `ensemble-delight` (commit 63a75d6).
 
 - `main/`: TRELLIS.2, guided sampling, seed ensembles and de-lighting; UV and relighting metrics (`compare.md`).
 - `delight_variants/`: de-lighting with sRGB transfer, blur widths, per-region anchor and the ground truth as prior.
