@@ -37,6 +37,7 @@ import trimesh
 
 import unbake.guided_trellis2 as G  # sets up xformers for Blackwell before TRELLIS.2 is imported
 from unbake.dataset import UnbakeDataset
+from unbake.gltf_io import Glb
 from unbake.paths import DATA
 from unbake.predictions import PREDICTIONS, input_name
 from unbake.prior2d import CHANNELS, Prior2D, fuse, load_supermat_sv, supermat_sv_views
@@ -54,6 +55,8 @@ parser.add_argument("--guide-t", type=float, nargs=2, default=(0.0, 0.8))
 parser.add_argument("--iters", type=int, default=3)
 parser.add_argument("--lr", type=float, default=0.05)
 parser.add_argument("--huber-delta", type=float, default=0.05)
+parser.add_argument("--lr-schedule", choices=("const", "nu"), default="const",
+                    help="step size over the guided steps (see guided_trellis2.guided_sample)")
 parser.add_argument("--lambda-roughness", type=float, default=1.0)
 parser.add_argument("--lambda-metallic", type=float, default=1.0)
 parser.add_argument("--visibility", type=int, default=1, choices=(0, 1), help="visibility in the rebake transfer")
@@ -67,13 +70,21 @@ parser.add_argument("--reuse-views-from", default=None,
 parser.add_argument("--sm-dir", default=None, help="clone of https://github.com/hyj542682306/SuperMat "
                                                    "(only needed for inputs without saved per-view predictions)")
 parser.add_argument("--sm-ckpt-dir", default="/tmp/supermat", help="folder with supermat.pth (oyiya/SuperMat)")
+parser.add_argument("--cond-from", default=None, help="prediction folder whose base color is rendered as the "
+                    "conditioning image instead of the baked input (e.g. a de-lit prediction)")
+parser.add_argument("--cfg", type=float, default=1.0, help="CFG strength of the texture stage (1 = off, as released)")
+parser.add_argument("--cfg-interval", type=float, nargs=2, default=(0.6, 0.9))
+parser.add_argument("--cfg-rescale", type=float, default=0.0)
+parser.add_argument("--neg-baked", action="store_true", help="negative condition: the baked input's render (default zeros)")
+parser.add_argument("--no-guide", action="store_true", help="no rebake guidance (only the conditioning changes)")
 parser.add_argument("--output", default=None,
                     help=f"default: {PREDICTIONS}/guided_supermat_sv_b<beta>[_1024][_vis]_ss<s>[_face]")
 args = parser.parse_args()
 res = args.resolution
 output_dir = args.output or (f"{PREDICTIONS}/guided_supermat_sv_b{args.beta:g}" + ("" if res == 512 else f"_{res}")
                               + (f"_vis_ss{args.supersample}" if args.visibility else f"_ss{args.supersample}")
-                              + ("" if args.normals == "smooth" else "_face"))
+                              + ("" if args.normals == "smooth" else "_face")
+                              + ("" if args.seed == 42 else f"_s{args.seed}"))
 obs_kwargs = dict(supersample=args.supersample, normals=args.normals)
 
 dataset = UnbakeDataset(args.data)
@@ -95,6 +106,8 @@ def frame_of(glb):
 
 start = time.time()
 pipeline = G.load_pipeline(res)
+pipeline.tex_slat_sampler_params.update(guidance_strength=args.cfg, guidance_interval=list(args.cfg_interval),
+                                        guidance_rescale=args.cfg_rescale)
 
 # ---------------------------------------------------------------- 1. conditioning
 print(f"[1/3] Image conditioning (DINOv3) for {total} reference images")
@@ -103,11 +116,16 @@ with torch.no_grad():
     for item, lightings in pending:
         for lighting in lightings:
             glb = lighting.baked()
-            image = render_unlit(glb, frame_of(glb))
+            frame = frame_of(glb)
+            image = render_unlit(glb, frame)
             os.makedirs(out_dir(item, lighting), exist_ok=True)
+            feats = lambda img: pipeline.get_cond([pipeline.preprocess_image(img)], res, include_neg_cond=False)["cond"].cpu()
+            baked = feats(image)
+            if args.cond_from:
+                image = render_unlit(Glb(os.path.join(args.cond_from, input_name(item, lighting), "textured.glb")), frame)
             image.save(os.path.join(out_dir(item, lighting), "cond.png"))
-            conds[item.id, lighting.name] = pipeline.get_cond([pipeline.preprocess_image(image)], res,
-                                                              include_neg_cond=False)["cond"].cpu()
+            cond = feats(image) if args.cond_from else baked
+            conds[item.id, lighting.name] = (cond, baked if args.neg_baked else torch.zeros_like(cond))
 pipeline.image_cond_model = None
 gc.collect()
 torch.cuda.empty_cache()
@@ -126,8 +144,9 @@ def view_dir(item, lighting):
     return None
 
 
-todo = [(item, l) for item, lightings in pending for l in lightings if view_dir(item, l) is None]
-print(f"[2/3] SuperMat single-view predictions ({args.views} views) for {len(todo)} inputs")
+todo = [] if args.beta == 0 else [(item, l) for item, lightings in pending for l in lightings if view_dir(item, l) is None]
+print(f"[2/3] SuperMat single-view predictions ({args.views} views) for {len(todo)} inputs"
+      + (" (skipped, beta 0)" if args.beta == 0 else ""))
 if todo:
     assert args.sm_dir, "inputs without saved SuperMat predictions: pass --sm-dir"
     supermat = load_supermat_sv(args.sm_dir, args.sm_ckpt_dir)
@@ -166,12 +185,13 @@ for n, (item, lightings) in enumerate(pending):
         glb = lighting.baked()
         obs = G.voxel_observations(glb, frame, res, visibility=bool(args.visibility), vis_dirs=args.vis_dirs,
                                    vis_res=args.vis_res, **obs_kwargs)
-        prior, seen2 = prior_for(item, lighting, obs)
+        prior, seen2 = prior_for(item, lighting, obs) if args.beta > 0 else (None, None)
         guide = G.Rebake(obs, res, huber_delta=args.huber_delta, prior=prior, beta=args.beta)
-        cond = conds.pop((item.id, lighting.name)).cuda()
-        cond = {"cond": cond, "neg_cond": torch.zeros_like(cond)}
-        slat, history = G.guided_sample(pipeline, flow, decoder, cond, shape_slat, guide, args.seed,
-                                        tuple(args.guide_t), args.iters, args.lr, log=lambda *a: None)
+        cond, neg = conds.pop((item.id, lighting.name))
+        cond = {"cond": cond.cuda(), "neg_cond": neg.cuda()}
+        slat, history = G.guided_sample(pipeline, flow, decoder, cond, shape_slat, None if args.no_guide else guide,
+                                        args.seed, tuple(args.guide_t), args.iters, args.lr, log=lambda *a: None,
+                                        lr_schedule=args.lr_schedule)
         with torch.no_grad():
             pbr = decoder(slat) * 0.5 + 0.5
             _, final = guide(pbr)
@@ -180,20 +200,23 @@ for n, (item, lightings) in enumerate(pending):
         gc.collect()
         torch.cuda.empty_cache()
         G.write_prediction(lighting.baked_path, frame, pbr, res, os.path.join(out_dir(item, lighting), "textured.glb"))
-        meta = {"input": lighting.baked_path, "method": "guided", "prior": "supermat_sv", "views": args.views,
+        meta = {"input": lighting.baked_path, "method": "guided", "prior": "supermat_sv" if args.beta > 0 else None,
+                "views": args.views,
                 "visibility": args.visibility, "supersample": args.supersample, "normals": args.normals,
                 "resolution": res, "seed": args.seed, "beta": args.beta, "guide_t": list(args.guide_t),
-                "iters": args.iters, "lr": args.lr, "huber_delta": args.huber_delta,
+                "iters": args.iters, "lr": args.lr, "lr_schedule": args.lr_schedule, "huber_delta": args.huber_delta,
                 "lambda": {"roughness": args.lambda_roughness, "metallic": args.lambda_metallic},
                 "view_yaw": YAW_DEG, "view_pitch": PITCH_DEG,
                 "rebake_loss_first": first_loss, "final": final,
-                "prior_seen_2_views": round(seen2, 4), "observed_voxels": n_obs,
+                "prior_seen_2_views": None if seen2 is None else round(seen2, 4),
+                "cond_from": args.cond_from, "cfg": args.cfg, "cfg_interval": list(args.cfg_interval),
+                "cfg_rescale": args.cfg_rescale, "neg_baked": args.neg_baked, "guided": not args.no_guide, "observed_voxels": n_obs,
                 "time_s": round(time.time() - t0, 1)}
         with open(os.path.join(out_dir(item, lighting), "meta.json"), "w") as f:
             json.dump(meta, f, indent=2)
         done += 1
         elapsed = time.time() - start
-        print(f"    [{done}/{total}] {lighting.name}: rebake {meta['rebake_loss_first']:.5f} -> {final['rebake']:.5f}, "
+        print(f"    [{done}/{total}] {lighting.name}: rebake {meta['rebake_loss_first'] or float('nan'):.5f} -> {final['rebake']:.5f}, "
               + ", ".join(f"{k} {v:.3f}" for k, v in final.items() if k.startswith("l2d_"))
               + f"  ({meta['time_s']} s; {elapsed / 60:.1f} min, ~{elapsed / done * (total - done) / 60:.0f} min left)",
               flush=True)

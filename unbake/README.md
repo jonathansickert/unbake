@@ -24,6 +24,9 @@ unbake/
   prior2d.py            2D roughness / metallic prior: SuperMat / RGB<->X on N views, fused per voxel
   detail.py             detail recovery: high frequencies of the shading-normalized input into the base color
   hybrid_prior.py       base color of one prediction + 16-view SuperMat roughness / metallic fused per texel
+  ensemble.py           mean of several predictions (e.g. seeds), optionally constant roughness / metallic
+  delight.py            de-lighting at texture resolution with the lighting fitted on a prior prediction
+  calibrate.py          brightness calibration fitted on the other objects (leave one object out)
   baselines/            one script per baseline; all write the prediction layout
     common.py           shared by the baselines: trimesh helpers, textured.glb writer
     unguided_trellis2.py, supermat.py, material_anything.py, rgbx.py
@@ -38,6 +41,7 @@ unbake/
     relit_glbs.py       relighting metrics and figure for explicit GLBs (e.g. the examples/ cauldron)
     part_metrics.py     SAM part segmentation of a baked asset, part-level roughness / metallic metrics
     part_metrics_dataset.py   the same over a dataset
+    diagnostics.py      scale-invariant base color MAE, per-object differences with bootstrap intervals
   run_eval.sh           unguided TRELLIS.2 at 512 and 1024, both evaluations, tables
 ```
 

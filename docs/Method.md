@@ -278,6 +278,11 @@ normals when a primitive has none. On the cauldron the choice made no measurable
 (`unbake.evaluation.render.render_mesh(..., smooth_normals=True)`, the default), as the bakes were shaded, instead of
 the renderer's flat face normals. Normal and occlusion maps are still not used, for all methods alike.
 
+**Further options.** `--beta 0` skips the SuperMat stage (rebake-only guidance); seeds other than 42 add `_s<seed>`
+to the folder name; `--lr-schedule nu` shrinks the step size over the guided steps (`guided_trellis2.guided_sample`); `--cond-from`,
+`--neg-baked` and `--cfg` change the conditioning image and enable CFG; `--no-guide` samples without guidance.
+
+
 **Run time** (1024³, 24 GB MIG slice of an RTX PRO 6000): about 2.5 min per input for guided sampling, 1–2 s for
 visibility, about 20 s for the 16 SuperMat predictions (once the model is loaded), about 5 s for detail recovery,
 and about 1 min to load the models.
@@ -322,3 +327,37 @@ input's UV layout.
   baked normal map's detail, which the ground-truth albedo does not contain).
 - **Unobserved voxels.** Decoded voxels without an observation (26% at $s = 4$ on the cauldron) get no guidance
   and are only indirectly affected through the shared latent.
+
+---
+
+## 12. Post-processing: seed ensemble and de-lighting
+
+Two steps on finished predictions, both in the prediction layout of `unbake/predictions.py`.
+
+**Seed ensemble** (`unbake/ensemble.py`). The mean of the textures of several predictions of the same inputs,
+e.g. guided samples with seeds 42, 1 and 2. Much of a single sample's base color error is variance between
+samples, so the mean of a few seeds is closer to the ground truth. `--const-rm` sets roughness and metallic to the
+input-as-albedo constants (0.5 / 0).
+
+**De-lighting** (`unbake/delight.py`). Recovers the base color at the texture's own resolution, which the
+$1024^3$ voxel grid cannot represent. The lighting $L$ is fitted as in Sec. 5, but per covered texel, with the
+prior prediction's base color $c_p$ (e.g. the seed ensemble), and the transfer $t$ of Sec. 4 with visibility at the
+texel's surface point. Then, in linear color,
+
+$$c = \frac{o}{t^\top L}, \qquad c \leftarrow w\, c + (1 - w)\, c_p, \qquad
+  w = \operatorname{clamp}\!\left(\frac{e}{0.3 \operatorname{median} e}, 0, 1\right),$$
+
+with $e$ the mean shading over the color channels: where the shading is weak (deep shadow) the division is
+unreliable and the prior takes over. With `--split` ($\sigma = 4$ texels at 1024 px by default), low frequencies
+come from the prior and only details from the division, $c \leftarrow \text{blur}(c_p)\, c / \text{blur}(c)$,
+blurred inside the UV islands. Since the scale and tint of $c$ follow from $L$, which is fitted with $c_p$, the
+prior fixes exactly what the rebake loss cannot (Sec. 5). Roughness and metallic are set to 0.5 / 0, or kept
+from the prior with `--keep-rm`.
+
+```sh
+for s in 42 1 2; do python -m unbake.guided_dataset --resolution 1024 --seed $s --sm-dir ../SuperMat; done
+python -m unbake.ensemble --const-rm --output output/predictions/guided_ensemble \
+    --members output/predictions/guided_supermat_sv_b1_1024_vis_ss4{,_s1,_s2}
+python -m unbake.delight --prior output/predictions/guided_ensemble --output output/predictions/guided_delight
+```
+
