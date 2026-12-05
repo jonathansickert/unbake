@@ -183,10 +183,13 @@ class Rebake:
     """Rebake loss of decoded voxels against the observations (lighting refit by least squares), plus
     beta * L2D of an optional 2D prior (unbake/prior2d.py)."""
 
-    def __init__(self, obs, resolution, huber_delta=0.05, ridge=1e-4, prior=None, beta=0.0):
+    def __init__(self, obs, resolution, huber_delta=0.05, ridge=1e-4, prior=None, beta=0.0, fixed_light=False):
+        """fixed_light: fit the lighting once (on the first guided step's base color) and keep it, instead of
+        refitting it at every step, so the base color's overall scale and tint are no longer free."""
         self.keys, self.colors, self.transfer = obs["keys"], obs["colors"], obs["transfer"]
         self.resolution, self.delta, self.ridge = resolution, huber_delta, ridge
         self.prior, self.beta = prior, beta
+        self.fixed_light = fixed_light
         self.light = None
 
     def match(self, coords):
@@ -206,14 +209,16 @@ class Rebake:
         dec_idx, obs_idx = self.match(pbr.coords)
         c = pbr.feats[dec_idx, PBR_LAYOUT["base_color"]].float().clamp(1e-4, 1) ** GAMMA
         T, o = self.transfer[obs_idx], self.colors[obs_idx]
+        refit = self.light is None or not self.fixed_light
         with torch.no_grad():  # per channel: min || (c_k * T) L_k - o_k ||^2
             cd = c.detach()
             light = []
-            for ch in range(3):
+            for ch in range(3) if refit else ():
                 A = cd[:, ch:ch + 1] * T
                 light.append(torch.linalg.solve(A.T @ A + self.ridge * len(A) * torch.eye(9, device=A.device),
                                                 A.T @ o[:, ch]))
-            self.light = torch.stack(light, -1)  # (9, 3)
+            if refit:
+                self.light = torch.stack(light, -1)  # (9, 3)
         shading = (T @ self.light).clamp(min=0)
         pred = c * shading
         loss = F.huber_loss(pred, o, delta=self.delta)
@@ -229,7 +234,7 @@ class Rebake:
 
 # ----------------------------------------------------------------------------------------- guided sampling
 def guided_sample(pipeline, flow, decoder, cond, shape_slat, rebake, seed, guide_t=(0.0, 0.8), iters=3, lr=0.05,
-                  log=print, lr_schedule="const"):
+                  log=print, lr_schedule="const", renoise=None):
     """TRELLIS.2 texture-latent sampling (as Trellis2TexturingPipeline.sample_tex_slat) with rebake guidance at
     the steps with guide_t[0] <= t <= guide_t[1]. rebake=None gives the unguided sample.
 
@@ -254,6 +259,9 @@ def guided_sample(pipeline, flow, decoder, cond, shape_slat, rebake, seed, guide
     sig = sampler.sigma_min
     history = []
     nu2 = lambda t: t * t / (t * t + (1 - t) ** 2)
+    # renoise (FlowDPS-style): after a guided correction, re-interpolate with
+    # sqrt(1 - eta) * eps_hat + sqrt(eta) * xi, xi ~ N(0, I); eta = t_prev ("t"), 1 - t_prev ("1-t") or a number
+    eta_of = lambda tp: None if renoise is None else (tp if renoise == "t" else 1 - tp if renoise == "1-t" else float(renoise))
     guided = [t for t in t_seq[:-1] if guide_t[0] <= t <= guide_t[1]]
     nu2_first = nu2(guided[0]) if guided else 1.0
     for i in range(steps):
@@ -286,6 +294,9 @@ def guided_sample(pipeline, flow, decoder, cond, shape_slat, rebake, seed, guide
         log(f"    step {i:2d} t={t:.3f}: loss {history[-iters]['loss']:.5f} -> {history[-1]['loss']:.5f} "
             f"(rebake {history[-1]['rebake']:.5f}, MAE {history[-1]['mae']:.4f}{extra}, matched {history[-1]['matched']:.0%})")
         x0 = x0.replace(f.detach())
+        eta = eta_of(t_prev)
+        if eta:  # partly fresh noise instead of the predicted noise only
+            eps = eps.replace(eps.feats * (1 - eta) ** 0.5 + torch.randn_like(eps.feats) * eta ** 0.5)
         x = x0 * (1 - t_prev) + eps * (sig + (1 - sig) * t_prev)  # re-interpolate with the predicted noise
     return x * t_std + t_mean, history
 

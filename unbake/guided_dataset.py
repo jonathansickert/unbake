@@ -47,6 +47,9 @@ from unbake.uv_bake import TrellisFrame, merge
 parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
 parser.add_argument("--data", default=DATA, help="dataset root")
 parser.add_argument("--max-items", type=int, default=None, help="only the first N items")
+parser.add_argument("--inputs", default=None, help="file with input names (<item id>__<lighting>), one per line: only these")
+parser.add_argument("--fixed-light", action="store_true", help="fit the rebake lighting once and keep it (see Rebake)")
+parser.add_argument("--renoise", default=None, help="re-noising after guided steps: t, 1-t or a number (see guided_sample)")
 parser.add_argument("--resolution", type=int, default=1024, choices=(512, 1024))
 parser.add_argument("--seed", type=int, default=42)
 parser.add_argument("--beta", type=float, default=1.0, help="share of the 2D prior's normalized gradient per step")
@@ -94,6 +97,9 @@ items = [dataset[i] for i in range(len(dataset))[:args.max_items]]
 out_dir = lambda item, lighting: os.path.join(output_dir, input_name(item, lighting))
 pending = [(item, [l for l in item.lightings if not os.path.isfile(os.path.join(out_dir(item, l), "meta.json"))])
            for item in items]
+if args.inputs:
+    wanted = {l.strip() for l in open(args.inputs) if l.strip()}
+    pending = [(item, [l for l in lightings if input_name(item, l) in wanted]) for item, lightings in pending]
 pending = [(item, lightings) for item, lightings in pending if lightings]
 total = sum(len(l) for _, l in pending)
 print(f"{total} predictions to make ({len(items)} items, resolution {res}, beta {args.beta:g}, visibility "
@@ -195,13 +201,13 @@ for n, (item, lightings) in enumerate(pending):
         obs = G.voxel_observations(glb, frame, res, visibility=bool(args.visibility), vis_dirs=args.vis_dirs,
                                    vis_res=args.vis_res, **obs_kwargs)
         prior, seen2 = prior_for(item, lighting, obs) if args.beta > 0 else (None, None)
-        guide = G.Rebake(obs, res, huber_delta=args.huber_delta, prior=prior, beta=args.beta)
+        guide = G.Rebake(obs, res, huber_delta=args.huber_delta, prior=prior, beta=args.beta, fixed_light=args.fixed_light)
         cond = torch.load(cond_file(item, lighting))
         cond, neg = cond if isinstance(cond, tuple) else (cond, torch.zeros_like(cond))  # files of the older layout
         cond = {"cond": cond.cuda(), "neg_cond": neg.cuda()}
         slat, history = G.guided_sample(pipeline, flow, decoder, cond, shape_slat, None if args.no_guide else guide,
                                         args.seed, tuple(args.guide_t), args.iters, args.lr, log=lambda *a: None,
-                                        lr_schedule=args.lr_schedule)
+                                        lr_schedule=args.lr_schedule, renoise=args.renoise)
         with torch.no_grad():
             pbr = decoder(slat) * 0.5 + 0.5
             _, final = guide(pbr)
@@ -214,7 +220,7 @@ for n, (item, lightings) in enumerate(pending):
                 "views": args.views,
                 "visibility": args.visibility, "supersample": args.supersample, "normals": args.normals,
                 "resolution": res, "seed": args.seed, "beta": args.beta, "guide_t": list(args.guide_t),
-                "iters": args.iters, "lr": args.lr, "lr_schedule": args.lr_schedule, "huber_delta": args.huber_delta,
+                "iters": args.iters, "lr": args.lr, "lr_schedule": args.lr_schedule, "fixed_light": args.fixed_light, "renoise": args.renoise, "huber_delta": args.huber_delta,
                 "lambda": {"roughness": args.lambda_roughness, "metallic": args.lambda_metallic},
                 "view_yaw": YAW_DEG, "view_pitch": PITCH_DEG,
                 "rebake_loss_first": first_loss, "final": final,
