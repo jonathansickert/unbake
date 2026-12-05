@@ -183,10 +183,13 @@ class Rebake:
     """Rebake loss of decoded voxels against the observations (lighting refit by least squares), plus
     beta * L2D of an optional 2D prior (unbake/prior2d.py)."""
 
-    def __init__(self, obs, resolution, huber_delta=0.05, ridge=1e-4, prior=None, beta=0.0):
+    def __init__(self, obs, resolution, huber_delta=0.05, ridge=1e-4, prior=None, beta=0.0, fixed_light=False):
+        """fixed_light: fit the lighting once (on the first guided step's base color) and keep it, instead of
+        refitting it at every step, so the base color's overall scale and tint are no longer free."""
         self.keys, self.colors, self.transfer = obs["keys"], obs["colors"], obs["transfer"]
         self.resolution, self.delta, self.ridge = resolution, huber_delta, ridge
         self.prior, self.beta = prior, beta
+        self.fixed_light = fixed_light
         self.light = None
 
     def match(self, coords):
@@ -206,14 +209,16 @@ class Rebake:
         dec_idx, obs_idx = self.match(pbr.coords)
         c = pbr.feats[dec_idx, PBR_LAYOUT["base_color"]].float().clamp(1e-4, 1) ** GAMMA
         T, o = self.transfer[obs_idx], self.colors[obs_idx]
+        refit = self.light is None or not self.fixed_light
         with torch.no_grad():  # per channel: min || (c_k * T) L_k - o_k ||^2
             cd = c.detach()
             light = []
-            for ch in range(3):
+            for ch in range(3) if refit else ():
                 A = cd[:, ch:ch + 1] * T
                 light.append(torch.linalg.solve(A.T @ A + self.ridge * len(A) * torch.eye(9, device=A.device),
                                                 A.T @ o[:, ch]))
-            self.light = torch.stack(light, -1)  # (9, 3)
+            if refit:
+                self.light = torch.stack(light, -1)  # (9, 3)
         shading = (T @ self.light).clamp(min=0)
         pred = c * shading
         loss = F.huber_loss(pred, o, delta=self.delta)
