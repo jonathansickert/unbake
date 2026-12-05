@@ -1,14 +1,19 @@
-# UnBake: Experiments (2026-11-14)
+# UnBake: Experiments (2026-11-14, updated 2026-12-05)
 
-All experiments run in this session, in order. The method is described in `Method.md`.
+All experiments, in order. The method is described in `Method.md`.
 
 **Setup common to all experiments.**
-- **Dataset:** 10 Objaverse-XL assets × 8 environment maps = 80 inputs (`data/`).
+- **Dataset:** experiments 1–23 use the first dataset version: 10 Objaverse-XL assets × 8 environment maps = 80
+  inputs. Experiment 24 uses the current version: 30 objects × 8 environment maps = 240 inputs (`data/`). Only 4
+  objects are in both, so numbers from the two versions are not comparable.
 - **Example asset:** `examples/cauldron_baked.glb` / `cauldron_pbr.glb`, which is not part of the dataset.
 - **UV metrics:** MAE and PSNR against the ground-truth maps, weighted by surface area (`unbake.evaluation.evaluate_uv`).
+  From experiment 23 on also the **scale-invariant base color MAE** (`unbake.evaluation.scale_invariant`): the
+  prediction rescaled to the ground truth by area-weighted least squares (one scale, or one per channel) before
+  scoring. This is an oracle number for the error that is not overall brightness or tint.
 - **Relighting metrics:** 3 held-out environment maps × 8 views; LPIPS on the full frame, PSNR / SSIM / MAE on object pixels (`unbake.evaluation.evaluate_relit`).
 - **Input as albedo:** the baked texture as base color, with constants roughness 0.5 and metallic 0.
-- **Seed:** 42 for all TRELLIS.2 samples.
+- **Seed:** 42 for all TRELLIS.2 samples, unless an ensemble.
 
 **Caveat.** Every guided result is on a single asset (the cauldron) with a single seed, unless marked as a
 dataset result. A repeated rebake-only run with the same seed differed in the third decimal (0.1010 vs. 0.1013),
@@ -569,32 +574,145 @@ All 80 inputs (rows other than the two new ones from experiment 20):
 
 ---
 
+## 23. Seed ensemble, de-lighting, brightness calibration, step schedule, de-lit conditioning (first dataset; by Henrik)
+
+On branch `ensemble-delight`, merged into `origin/main` on 2026-12-01 but **not yet into the local main**.
+
+- **Files and code:**
+  - summaries in `origin/main:results/ensemble_delight/`;
+  - code in `unbake/{ensemble,delight,calibrate,latent_upper_bound}.py` and `unbake/evaluation/diagnostics.py`;
+  - method in `origin/main:docs/Method.md` §12.
+- **Statistics:** per-object differences with a bootstrap interval and a Wilcoxon test (n = 10 objects).
+
+All 80 inputs, base color MAE and scale-invariant MAE (one scale / per channel):
+
+| method | MAE | SI-MAE | SI-MAE (RGB) |
+|---|---|---|---|
+| input as albedo | 0.151 | 0.108 | 0.105 |
+| TRELLIS.2 (unguided, 1024) | 0.115 | 0.074 | 0.071 |
+| guided (visibility) | 0.116 | 0.069 | 0.066 |
+| guided, seed ensemble (42 / 1 / 2) | 0.114 | 0.064 | 0.060 |
+| guided + de-lighting | 0.107 | **0.058** | **0.054** |
+| TRELLIS.2 seed ensemble + de-lighting | **0.105** | 0.062 | 0.058 |
+| de-lighting with the ground truth as prior (oracle) | 0.058 | 0.052 | 0.050 |
+| latent upper bound (ground truth through the texture VAE) | 0.015 | 0.015 | 0.015 |
+
+**Seed ensemble and de-lighting** (`unbake/ensemble.py`, `unbake/delight.py`):
+- Much of a single sample's error is variance between seeds, so the mean of 3 seeds is closer to the ground truth.
+- De-lighting divides the input by the fitted shading per texel, with the prior's base color fixing scale and tint.
+- Together they give the best base color on the first dataset: about −20% SI-MAE against unguided TRELLIS.2.
+- Guided and unguided ensembles + de-lighting are not significantly different per object.
+
+**Brightness:**
+- About 40–45% of the remaining base color error is overall brightness and tint (e.g. 0.105 → 0.058 with one scale
+  per channel).
+- The bakes are exposure-normalized, so the input's brightness is already compressed towards a typical value: log-log
+  slope of input vs. ground truth brightness 0.64. The predictions follow (0.55–0.60).
+- A brightness calibration fitted on the other objects removes the mean bias but not the per-object error.
+
+**Shrinking step size** (`--lr-schedule nu`):
+- SI-MAE (RGB) 0.065 vs. 0.066 with the constant step, against 0.071 unguided (−8.5% vs. −7.5%).
+- Not significantly different from the constant step.
+
+**Conditioning on a render of the de-lit prediction, with or without the baked render as CFG negative:**
+- Clearly worse: base color MAE 0.140 / 0.173 vs. 0.115 unguided, worse on 9 of 10 objects. Set aside.
+
+---
+
+## 24. Full current dataset: all methods (240 inputs)
+
+- **Run:** `unbake/run_interleaved.py` (started by `unbake/run_experiments.sh`). The 240 inputs were shuffled (seed 0)
+  and processed in batches of 10, with every method and the evaluation per batch. Settings as in experiments 13, 20
+  and 22: 1024³, visibility, 4× observations, β = 1, detail σ = 2, fused 16-view SuperMat roughness / metallic.
+
+
+| method | base color MAE | SI-MAE | SI-MAE (RGB) | roughness MAE | metallic MAE | relit LPIPS ↓ | relit PSNR ↑ | relit SSIM ↑ | relit MAE ↓ |
+|---|---|---|---|---|---|---|---|---|---|
+| input as albedo | 0.197 | 0.157 | 0.150 | 0.243 | 0.317 | 0.052 | 16.48 | 0.787 | 0.128 |
+| TRELLIS.2 (unguided) | 0.140 | 0.099 | 0.088 | 0.359 | 0.333 | 0.069 | 14.97 | 0.646 | 0.152 |
+| SuperMat | 0.130 | **0.080** | **0.074** | 0.201 | 0.285 | 0.055 | 18.07 | 0.773 | 0.110 |
+| TRELLIS.2 base color + SuperMat r/m | 0.140 | 0.099 | 0.088 | 0.201 | 0.285 | 0.061 | 17.07 | 0.709 | 0.120 |
+| SuperMat + detail | 0.131 | **0.080** | **0.074** | 0.201 | 0.285 | 0.047 | 18.10 | 0.797 | 0.109 |
+| SuperMat + detail + fused r/m | 0.131 | **0.080** | **0.074** | **0.191** | **0.267** | **0.046** | **18.24** | **0.802** | **0.108** |
+| UnBake (guided) | **0.128** | 0.088 | 0.078 | 0.257 | 0.278 | 0.059 | 17.42 | 0.751 | 0.116 |
+| UnBake + detail | 0.132 | 0.091 | 0.082 | 0.257 | 0.278 | 0.053 | 17.42 | 0.774 | 0.116 |
+| UnBake + fused r/m | **0.128** | 0.088 | 0.078 | **0.191** | **0.267** | 0.056 | 18.02 | 0.764 | 0.109 |
+| UnBake + detail + fused r/m | 0.132 | 0.091 | 0.082 | **0.191** | **0.267** | 0.050 | 18.04 | 0.789 | **0.108** |
+
+Significance is tested per object (n = 30), since the 8 lightings of one object are not independent.
+
+- **Guidance vs. unguided TRELLIS.2:** better on every metric:
+  - base color SI-MAE −0.011 (better on 22 of 30 objects);
+  - roughness 0.359 → 0.257;
+  - relit PSNR +2.5 dB (25 of 30 objects).
+- **Base color, UnBake vs. SuperMat:** tied on MAE (0.128 vs. 0.130). SuperMat is lower on SI-MAE (0.080 vs. 0.088),
+  but not significantly per object (p = 0.10, UnBake better on 11 of 30). With detail recovery on both, SuperMat's
+  SI-MAE is significantly lower (better on 23 of 30).
+- **Roughness / metallic:** the fused 16-view SuperMat maps are the best on both and the only roughness below the
+  constant 0.5. They add +0.6 dB relit PSNR over the guided roughness / metallic (22 of 30 objects). Metallic beats
+  the constant 0 on average (0.267 vs. 0.317), but not on non-metal objects.
+- **Detail recovery:** relit SSIM +0.024 and LPIPS −0.006, at the cost of base color MAE +0.004.
+- **Relighting, full pipelines:** UnBake and SuperMat base colors (both + detail + fused r/m) are not significantly
+  different per object: 18.04 vs. 18.24 dB, LPIPS 0.050 vs. 0.046, SSIM 0.789 vs. 0.802.
+- **Brightness:** about 40% of every method's base color error is overall brightness and tint, as in experiment 23.
+  All methods are too dark on most inputs (median fitted scale 1.07–1.18).
+- **Analysis** (details in the report):
+  - **Opposite patterns on metal and non-metal objects:** on the 9 metal objects UnBake's base color and relighting
+    beat SuperMat's (SI-MAE 0.084 vs. 0.099). On the 10 non-metal objects SuperMat's are clearly better (0.066 vs.
+    0.086).
+  - **Lighting:** SuperMat's lead comes entirely from the four harsher lightings (low sun, indoor lobby, alcove).
+    Under soft sky lighting the two tie.
+  - **Metallic:** the SuperMat prior underestimates metal, so guidance makes metallic worse on metal objects
+    (0.385 → 0.455).
+  - **Consistency across lightings:** guidance doesn't make the base color more consistent; SuperMat's is about 35%
+    more consistent.
+  - **Complementarity:** choosing the better of the two full pipelines per input with an oracle would give 19.06 dB.
+
+**Cauldron figure for slides:** every method was run on the cauldron as a one-input dataset
+(`experiments/cauldron_example/`). The 1 × 4 relighting comparison (ground truth, input as albedo, unguided
+TRELLIS.2, UnBake + detail + fused r/m) was made with `unbake.evaluation.slide_figure`; the images are in
+`experiments/cauldron_example/figure/`. On the cauldron, the full UnBake pipeline vs. unguided TRELLIS.2:
+
+| | relit LPIPS | relit SSIM | base color MAE | relit PSNR |
+|---|---|---|---|---|
+| UnBake + detail + fused r/m | **0.099** | **0.706** | **0.097** | 14.2 dB |
+| unguided TRELLIS.2 | 0.124 | 0.651 | 0.109 | **14.6 dB** |
+
+---
+
 ## Summary and open items
 
-- **Base color:** guidance with visibility, plus detail recovery, gives the best base color of all methods on the
-  dataset (0.108 vs. 0.115 for unguided TRELLIS.2 and 0.151 for input as albedo). Detail recovery also raises relit
-  SSIM for every method it is applied to. Smooth vs. face normals makes no measurable difference, in the rebake loss
-  or in the relighting evaluation.
-- **Roughness:** the 2D prior helps a lot (dataset: 0.418 → 0.279), but guiding the latent towards SuperMat gets only
-  part of the way: SuperMat's maps used directly are better (0.219), and the constant 0.5 is better still (0.204).
-- **Metallic:** unsolved. Guidance improves it over TRELLIS.2 (0.435 → 0.321), but nothing beats the constant 0
-  (0.238). It is a metal / non-metal decision (experiment 14).
-- **Relighting:** led by the hybrid with detail recovery (16.51 dB); the guided method with detail reaches 15.56 dB,
-  the gap being roughness and metallic. Obvious next step: guided base color with detail + SuperMat's roughness /
-  metallic maps.
-- **Specular bakes:** the specular rebake term fixes most of the base-color damage the diffuse model causes, but does
-  not yet recover metallic: emission (glow and local light from emitters) cannot be explained by distant lighting, and
-  real scans contain it too. Model-side fix proposed (emitter detection by an albedo ≤ 1 bound, emitters as local lights
-  fitted jointly with the environment); not implemented. A robust lighting fit does not help (experiment 18).
+State after experiment 24 (current dataset, 240 inputs). Earlier conclusions on the first dataset are kept in the
+experiments above.
+
+- **Base color:**
+  - Guidance clearly improves TRELLIS.2: SI-MAE 0.099 → 0.088, significant per object.
+  - It only ties SuperMat: plain MAE 0.128 vs. 0.130; SI-MAE 0.088 vs. 0.080, not significant per object.
+  - The two are complementary: UnBake is better on metal objects and under soft lighting, SuperMat on non-metal
+    objects and under harsh lighting.
+  - About 40% of the error is brightness and tint, which the scale-invariant rebake loss cannot fix by design.
+  - On the first dataset, seed ensemble + de-lighting (experiment 23) gave the best base color; not yet run on the
+    current dataset.
+- **Roughness:** best from the fused 16-view SuperMat maps (0.191), the only estimate below the constant 0.5 (0.243).
+  Guiding the latent towards them keeps only part of the gain (0.257).
+- **Metallic:**
+  - Still unsolved. The fused maps beat the constant 0 on average (0.267 vs. 0.317), but are far worse on non-metal
+    objects (0.124 vs. 0.034).
+  - The SuperMat prior underestimates metal on metal objects.
+  - It is a metal / non-metal decision (experiment 14).
+- **Relighting:**
+  - The best pipelines are base color + detail recovery + fused roughness / metallic: 18.04 dB (UnBake base color) and
+    18.24 dB (SuperMat), not significantly different per object, vs. 16.48 dB for input as albedo.
+  - Detail recovery raises relit SSIM for every method.
+- **Next steps:** ranked list with costs in `experiments/2026-12-02_full/suggested_next_steps.md`. In short:
+  1. choose or fuse UnBake and SuperMat base color per input (oracle gap +0.8 dB);
+  2. a metal / non-metal decision for metallic;
+  3. check whether the shading model fails under harsh lighting (HDR `*_radiance.exr` bakes as targets);
+  4. a scale-invariant SuperMat base color term in the guidance;
+  5. ensemble + de-lighting and the β = 0 ablation on the current dataset.
+- **Specular bakes** (experiments 15–18): the specular rebake term fixes most of the base-color damage the diffuse
+  model causes, but does not recover metallic. Emission cannot be explained by distant lighting; emitter modeling was
+  proposed but not implemented.
 - **Diffuse bake pipeline, suggested changes:** more samples or denoising (Monte Carlo noise is baked in and detail
-  recovery transfers it), consistent use of the normal map in bake and evaluation, exposure headroom and HDR storage,
-  emission in the bake for realism.
-- **Missing files:** `output/predictions/{supermat, trellis_unguided_512, material_anything, rgbx}` and `output/rgbx/`
-  were removed during the session, by something other than these experiments. They are needed to re-score those
-  baselines; the hybrid predictions in `output/hybrid_test/` still exist.
-- **Removed to free disk space** (all regenerable): two partial dataset runs without predictions, cached prior `.pt`
-  files in `output/guided/*` and of experiment 10.
-- **Disk quota:** the home directory is at its limit (about 72 GB, mostly `~/public`). Runs must not write large
-  intermediates.
-- **Weights in `/tmp`** (RGB↔X, SuperMat checkpoints, Hugging Face cache) are wiped by container restarts and must be
-  re-downloaded.
+  recovery transfers it), consistent use of the normal map in bake and evaluation (on the cauldron the input and the
+  prediction show normal-map cracks that the ground-truth albedo doesn't have), emission in the bake for realism.
