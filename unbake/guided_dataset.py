@@ -77,6 +77,8 @@ parser.add_argument("--cfg-interval", type=float, nargs=2, default=(0.6, 0.9))
 parser.add_argument("--cfg-rescale", type=float, default=0.0)
 parser.add_argument("--neg-baked", action="store_true", help="negative condition: the baked input's render (default zeros)")
 parser.add_argument("--no-guide", action="store_true", help="no rebake guidance (only the conditioning changes)")
+parser.add_argument("--cond-dir", default="/tmp/unbake_conds",
+                    help="DINOv3 conditionings until used (~17 MB per input at 1024; regenerated if missing)")
 parser.add_argument("--output", default=None,
                     help=f"default: {PREDICTIONS}/guided_supermat_sv_b<beta>[_1024][_vis]_ss<s>[_face]")
 args = parser.parse_args()
@@ -111,10 +113,17 @@ pipeline.tex_slat_sampler_params.update(guidance_strength=args.cfg, guidance_int
 
 # ---------------------------------------------------------------- 1. conditioning
 print(f"[1/3] Image conditioning (DINOv3) for {total} reference images")
-conds = {}
+# kept on disk until used (~17 MB per input at 1024: all of them in RAM exceed a 16 GB memory limit)
+os.makedirs(args.cond_dir, exist_ok=True)
+# (cond, neg_cond) per input; the tag keeps runs with other conditioning options from reusing each other's files
+cond_tag = ("_from-" + os.path.basename(os.path.normpath(args.cond_from)) if args.cond_from else "") + \
+           ("_negbaked" if args.neg_baked else "")
+cond_file = lambda item, lighting: os.path.join(args.cond_dir, f"{res}{cond_tag}_{input_name(item, lighting)}.pt")
 with torch.no_grad():
     for item, lightings in pending:
         for lighting in lightings:
+            if os.path.isfile(cond_file(item, lighting)) and os.path.isfile(os.path.join(out_dir(item, lighting), "cond.png")):
+                continue
             glb = lighting.baked()
             frame = frame_of(glb)
             image = render_unlit(glb, frame)
@@ -125,7 +134,7 @@ with torch.no_grad():
                 image = render_unlit(Glb(os.path.join(args.cond_from, input_name(item, lighting), "textured.glb")), frame)
             image.save(os.path.join(out_dir(item, lighting), "cond.png"))
             cond = feats(image) if args.cond_from else baked
-            conds[item.id, lighting.name] = (cond, baked if args.neg_baked else torch.zeros_like(cond))
+            torch.save((cond, baked if args.neg_baked else torch.zeros_like(cond)), cond_file(item, lighting))
 pipeline.image_cond_model = None
 gc.collect()
 torch.cuda.empty_cache()
@@ -187,7 +196,8 @@ for n, (item, lightings) in enumerate(pending):
                                    vis_res=args.vis_res, **obs_kwargs)
         prior, seen2 = prior_for(item, lighting, obs) if args.beta > 0 else (None, None)
         guide = G.Rebake(obs, res, huber_delta=args.huber_delta, prior=prior, beta=args.beta)
-        cond, neg = conds.pop((item.id, lighting.name))
+        cond = torch.load(cond_file(item, lighting))
+        cond, neg = cond if isinstance(cond, tuple) else (cond, torch.zeros_like(cond))  # files of the older layout
         cond = {"cond": cond.cuda(), "neg_cond": neg.cuda()}
         slat, history = G.guided_sample(pipeline, flow, decoder, cond, shape_slat, None if args.no_guide else guide,
                                         args.seed, tuple(args.guide_t), args.iters, args.lr, log=lambda *a: None,
@@ -214,6 +224,7 @@ for n, (item, lightings) in enumerate(pending):
                 "time_s": round(time.time() - t0, 1)}
         with open(os.path.join(out_dir(item, lighting), "meta.json"), "w") as f:
             json.dump(meta, f, indent=2)
+        os.remove(cond_file(item, lighting))
         done += 1
         elapsed = time.time() - start
         print(f"    [{done}/{total}] {lighting.name}: rebake {meta['rebake_loss_first'] or float('nan'):.5f} -> {final['rebake']:.5f}, "

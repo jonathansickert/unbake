@@ -214,3 +214,7 @@ output/
 baked_env/
 baked_specular/
 .DS_Store
+# experiment runs: keep tables / metrics, not the predictions
+experiments/*/predictions/
+experiments/*/logs/
+experiments/*.log

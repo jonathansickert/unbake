@@ -52,10 +52,18 @@ def main():
     ap.add_argument("--trellis", default="trellis_unguided_1024")
     ap.add_argument("--supermat", default="supermat")
     ap.add_argument("--out", default=os.path.join(PREDICTIONS, "trellis1024_bc+supermat_rm"))
+    ap.add_argument("--data", default=None, help="only this dataset root's inputs (default: every prediction)")
     args = ap.parse_args()
     root = Path(args.predictions)
     names = sorted(p.name for p in (root / args.trellis).iterdir() if (p / PREDICTION_FILE).exists())
+    if args.data:
+        from unbake.dataset import UnbakeDataset
+        from unbake.predictions import input_name
+        wanted = {input_name(item, l) for item in UnbakeDataset(args.data) for l in item.lightings}
+        names = [n for n in names if n in wanted]
     for name in names:
+        if (Path(args.out) / name / PREDICTION_FILE).exists():
+            continue
         sm_dir = root / args.supermat / name
         if not (sm_dir / PREDICTION_FILE).exists():
             print(f"skip {name}: no SuperMat prediction"); continue

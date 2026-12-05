@@ -21,6 +21,7 @@ Albedo is not used: the base color is left to the 3D prior and the rebake loss.
 import json
 import math
 import os
+import shutil
 from pathlib import Path
 
 import numpy as np
@@ -127,6 +128,7 @@ def supermat_sv_views(input_path, work_dir, supermat, num_views, render_size=512
             for k in range(len(views)):
                 sv.run_one_image(pipe, case / f"color_{k:04d}.png", pred_dir / f"{k:04d}", 512, seed, False,
                                  torch.device("cuda"))
+        shutil.rmtree(case)  # the renders are only SuperMat's input (regenerable); keeps the disk footprint small
     load = lambda n, k: torch.tensor(np.asarray(Image.open(pred_dir / f"{k:04d}" / f"{n}.png").convert("L").resize(
         (render_size, render_size), Image.BILINEAR)), dtype=torch.float32, device="cuda")[..., None] / 255
     preds = {c: [load(c, k) for k in range(len(views))] for c in CHANNELS}

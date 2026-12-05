@@ -15,8 +15,12 @@ texture has them, multiplied by baked shading. Per texel of the input texture:
 mode="full" returns D itself (scaled per channel to c_pred's mean) for comparison.
 
     python -m unbake.detail --input examples/cauldron_baked.glb --pred <prediction.glb> --out <out.glb> --sigma 4
+    python -m unbake.detail --batch <folder> ... --data data --predictions output/predictions --sigma 2
+        every input of the dataset: <predictions>/<folder>/<input> -> <predictions>/<folder>_detail/<input>
 """
 import argparse
+import os
+import time
 
 import cv2
 import numpy as np
@@ -117,15 +121,46 @@ def write(pred_path: str, new_base: dict, out_path: str):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--input", required=True, help="baked-lighting .glb")
-    ap.add_argument("--pred", required=True, help="prediction .glb (input's UV layout)")
-    ap.add_argument("--out", required=True)
+    ap.add_argument("--input", help="baked-lighting .glb")
+    ap.add_argument("--pred", help="prediction .glb (input's UV layout)")
+    ap.add_argument("--out")
+    ap.add_argument("--batch", nargs="+", default=None, metavar="FOLDER",
+                    help="prediction folders: every dataset input, written to <folder>_detail (finished ones skipped)")
+    ap.add_argument("--data", default=None, help="dataset root (--batch)")
+    ap.add_argument("--predictions", default=None, help="predictions root (--batch)")
     ap.add_argument("--mode", default="highpass", choices=("highpass", "full"))
     ap.add_argument("--sigma", type=float, default=4.0, help="high-pass blur in texels")
     ap.add_argument("--f-max", type=float, default=2.0, help="clamp of the detail factor")
     args = ap.parse_args()
+    if args.batch:
+        batch(args)
+        return
+    assert args.input and args.pred and args.out, "--input, --pred and --out (or --batch)"
     write(args.pred, recover(Glb(args.input), Glb(args.pred), args.mode, args.sigma, args.f_max), args.out)
     print(f"-> {args.out}")
+
+
+def batch(args):
+    from unbake.dataset import UnbakeDataset
+    from unbake.paths import DATA
+    from unbake.predictions import PREDICTION_FILE, PREDICTIONS, input_name
+    data, predictions = args.data or DATA, args.predictions or PREDICTIONS
+    for folder in args.batch:
+        start = time.time()
+        for item in UnbakeDataset(data):
+            for lighting in item.lightings:
+                name = input_name(item, lighting)
+                src = os.path.join(predictions, folder, name, PREDICTION_FILE)
+                dst = os.path.join(predictions, folder + "_detail", name, PREDICTION_FILE)
+                if os.path.isfile(dst):
+                    continue
+                if not os.path.isfile(src):
+                    print(f"  skip {name}: no prediction in {folder}", flush=True)
+                    continue
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                write(src, recover(Glb(lighting.baked_path), Glb(src), args.mode, args.sigma, args.f_max), dst)
+                torch.cuda.empty_cache()
+                print(f"  {folder}_detail {name[:8]} {lighting.name} ({time.time() - start:.0f} s)", flush=True)
 
 
 if __name__ == "__main__":
