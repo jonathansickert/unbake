@@ -47,6 +47,7 @@ from unbake.uv_bake import TrellisFrame, merge
 parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
 parser.add_argument("--data", default=DATA, help="dataset root")
 parser.add_argument("--max-items", type=int, default=None, help="only the first N items")
+parser.add_argument("--inputs", default=None, help="file with input names (<item id>__<lighting>), one per line: only these")
 parser.add_argument("--resolution", type=int, default=1024, choices=(512, 1024))
 parser.add_argument("--seed", type=int, default=42)
 parser.add_argument("--beta", type=float, default=1.0, help="share of the 2D prior's normalized gradient per step")
@@ -94,6 +95,9 @@ items = [dataset[i] for i in range(len(dataset))[:args.max_items]]
 out_dir = lambda item, lighting: os.path.join(output_dir, input_name(item, lighting))
 pending = [(item, [l for l in item.lightings if not os.path.isfile(os.path.join(out_dir(item, l), "meta.json"))])
            for item in items]
+if args.inputs:
+    wanted = {l.strip() for l in open(args.inputs) if l.strip()}
+    pending = [(item, [l for l in lightings if input_name(item, l) in wanted]) for item, lightings in pending]
 pending = [(item, lightings) for item, lightings in pending if lightings]
 total = sum(len(l) for _, l in pending)
 print(f"{total} predictions to make ({len(items)} items, resolution {res}, beta {args.beta:g}, visibility "
