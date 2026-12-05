@@ -234,7 +234,7 @@ class Rebake:
 
 # ----------------------------------------------------------------------------------------- guided sampling
 def guided_sample(pipeline, flow, decoder, cond, shape_slat, rebake, seed, guide_t=(0.0, 0.8), iters=3, lr=0.05,
-                  log=print, lr_schedule="const"):
+                  log=print, lr_schedule="const", renoise=None):
     """TRELLIS.2 texture-latent sampling (as Trellis2TexturingPipeline.sample_tex_slat) with rebake guidance at
     the steps with guide_t[0] <= t <= guide_t[1]. rebake=None gives the unguided sample.
 
@@ -259,6 +259,9 @@ def guided_sample(pipeline, flow, decoder, cond, shape_slat, rebake, seed, guide
     sig = sampler.sigma_min
     history = []
     nu2 = lambda t: t * t / (t * t + (1 - t) ** 2)
+    # renoise (FlowDPS-style): after a guided correction, re-interpolate with
+    # sqrt(1 - eta) * eps_hat + sqrt(eta) * xi, xi ~ N(0, I); eta = t_prev ("t"), 1 - t_prev ("1-t") or a number
+    eta_of = lambda tp: None if renoise is None else (tp if renoise == "t" else 1 - tp if renoise == "1-t" else float(renoise))
     guided = [t for t in t_seq[:-1] if guide_t[0] <= t <= guide_t[1]]
     nu2_first = nu2(guided[0]) if guided else 1.0
     for i in range(steps):
@@ -291,6 +294,9 @@ def guided_sample(pipeline, flow, decoder, cond, shape_slat, rebake, seed, guide
         log(f"    step {i:2d} t={t:.3f}: loss {history[-iters]['loss']:.5f} -> {history[-1]['loss']:.5f} "
             f"(rebake {history[-1]['rebake']:.5f}, MAE {history[-1]['mae']:.4f}{extra}, matched {history[-1]['matched']:.0%})")
         x0 = x0.replace(f.detach())
+        eta = eta_of(t_prev)
+        if eta:  # partly fresh noise instead of the predicted noise only
+            eps = eps.replace(eps.feats * (1 - eta) ** 0.5 + torch.randn_like(eps.feats) * eta ** 0.5)
         x = x0 * (1 - t_prev) + eps * (sig + (1 - sig) * t_prev)  # re-interpolate with the predicted noise
     return x * t_std + t_mean, history
 

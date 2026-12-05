@@ -49,6 +49,7 @@ parser.add_argument("--data", default=DATA, help="dataset root")
 parser.add_argument("--max-items", type=int, default=None, help="only the first N items")
 parser.add_argument("--inputs", default=None, help="file with input names (<item id>__<lighting>), one per line: only these")
 parser.add_argument("--fixed-light", action="store_true", help="fit the rebake lighting once and keep it (see Rebake)")
+parser.add_argument("--renoise", default=None, help="re-noising after guided steps: t, 1-t or a number (see guided_sample)")
 parser.add_argument("--resolution", type=int, default=1024, choices=(512, 1024))
 parser.add_argument("--seed", type=int, default=42)
 parser.add_argument("--beta", type=float, default=1.0, help="share of the 2D prior's normalized gradient per step")
@@ -206,7 +207,7 @@ for n, (item, lightings) in enumerate(pending):
         cond = {"cond": cond.cuda(), "neg_cond": neg.cuda()}
         slat, history = G.guided_sample(pipeline, flow, decoder, cond, shape_slat, None if args.no_guide else guide,
                                         args.seed, tuple(args.guide_t), args.iters, args.lr, log=lambda *a: None,
-                                        lr_schedule=args.lr_schedule)
+                                        lr_schedule=args.lr_schedule, renoise=args.renoise)
         with torch.no_grad():
             pbr = decoder(slat) * 0.5 + 0.5
             _, final = guide(pbr)
@@ -219,7 +220,7 @@ for n, (item, lightings) in enumerate(pending):
                 "views": args.views,
                 "visibility": args.visibility, "supersample": args.supersample, "normals": args.normals,
                 "resolution": res, "seed": args.seed, "beta": args.beta, "guide_t": list(args.guide_t),
-                "iters": args.iters, "lr": args.lr, "lr_schedule": args.lr_schedule, "fixed_light": args.fixed_light, "huber_delta": args.huber_delta,
+                "iters": args.iters, "lr": args.lr, "lr_schedule": args.lr_schedule, "fixed_light": args.fixed_light, "renoise": args.renoise, "huber_delta": args.huber_delta,
                 "lambda": {"roughness": args.lambda_roughness, "metallic": args.lambda_metallic},
                 "view_yaw": YAW_DEG, "view_pitch": PITCH_DEG,
                 "rebake_loss_first": first_loss, "final": final,
