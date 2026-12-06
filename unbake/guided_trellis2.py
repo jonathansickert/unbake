@@ -243,7 +243,8 @@ def guided_sample(pipeline, flow, decoder, cond, shape_slat, rebake, seed, guide
     (independent of the terms' magnitudes) and the step size does not depend on beta.
     lr_schedule "nu" shrinks the step with the posterior variance of x0 given x_t (Pokle et al. 2024; for
     x_t = (1 - t) x0 + t eps and unit-variance data nu_t^2 = t^2 / (t^2 + (1 - t)^2)), relative to the first
-    guided step: lr_t = lr * nu_t^2 / nu_t0^2."""
+    guided step: lr_t = lr * nu_t^2 / nu_t0^2. lr_schedule "t" scales it linearly with t instead, lr_t = lr * t / t0,
+    as FlowDPS (Kim et al. 2025) weights its data-consistency step."""
     sampler = pipeline.tex_slat_sampler
     params = dict(pipeline.tex_slat_sampler_params)
     steps, rescale_t = params.pop("steps", 50), params.pop("rescale_t", 1.0)
@@ -273,7 +274,7 @@ def guided_sample(pipeline, flow, decoder, cond, shape_slat, rebake, seed, guide
             x = x - (t - t_prev) * v
             continue
         f = x0.feats.detach().clone().requires_grad_(True)
-        lr_t = lr * nu2(t) / nu2_first if lr_schedule == "nu" else lr
+        lr_t = lr * {"nu": nu2(t) / nu2_first, "t": t / guided[0]}.get(lr_schedule, 1.0) if guided else lr
         for k in range(iters):
             with torch.enable_grad():
                 pbr = decoder(x0.replace(f) * t_std + t_mean) * 0.5 + 0.5

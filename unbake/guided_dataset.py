@@ -58,7 +58,7 @@ parser.add_argument("--guide-t", type=float, nargs=2, default=(0.0, 0.8))
 parser.add_argument("--iters", type=int, default=3)
 parser.add_argument("--lr", type=float, default=0.05)
 parser.add_argument("--huber-delta", type=float, default=0.05)
-parser.add_argument("--lr-schedule", choices=("const", "nu"), default="const",
+parser.add_argument("--lr-schedule", choices=("const", "nu", "t"), default="const",
                     help="step size over the guided steps (see guided_trellis2.guided_sample)")
 parser.add_argument("--lambda-roughness", type=float, default=1.0)
 parser.add_argument("--lambda-metallic", type=float, default=1.0)
