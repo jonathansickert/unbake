@@ -1,0 +1,196 @@
+0858f81fb807 done
+19abae83e251 done
+2691259385c3 done
+33aaff3896c5 done
+36c371f974e7 done
+3d95d9cfe60a done
+4f2ec1e79c1c done
+5554c97f7ed6 done
+58a654473132 done
+687b0d72415c done
+73168365be5f done
+733b441616ae done
+796f7904373b done
+7fc1eee0889b done
+85e399508171 done
+8e4a64d3d0a5 done
+8f924396acf4 done
+9262dae6365a done
+935ab7e542cb done
+93bf472ffcbe done
+93dc48548262 done
+97dd0d215fd4 done
+b11072d156ea done
+bfddc9e0f161 done
+d6aafd92c60a done
+d7ef44f7352d done
+d928b3bfedbb done
+eb1cdd64db00 done
+f031ba1896e3 done
+fce7e0cc1637 done
+
+Base color, mean over inputs: MAE, scale-invariant MAE (one scale / per channel), brightness log ratio
+method                                 MAE     si1     si3   log b
+input as albedo                     0.1975  0.1575  0.1503 -0.4807
+TRELLIS.2 (unguided, 1024)          0.1399  0.0992  0.0877 -0.2971
+UnBake 1024 (rebake + visibility + SuperMat 16v, beta 1)  0.1278  0.0878  0.0777 -0.2408
+guided_full_detail                  0.1323  0.0914  0.0821 -0.2703
+guided_full_detail+sm16_rm          0.1323  0.0914  0.0821 -0.2703
+guided_nu                           0.1272  0.0879  0.0783 -0.2367
+guided_nu+sm16_rm                   0.1272  0.0879  0.0783 -0.2367
+guided_nu_const                     0.1272  0.0879  0.0783 -0.2367
+guided_nu_const_delight             0.1273  0.0865  0.0766 -0.2581
+guided_nu_delight                   0.1247  0.0798  0.0692 -0.2485
+guided_nu_delight+sm16_rm           0.1247  0.0798  0.0692 -0.2485
+guided_nu_delight1+sm16_rm          0.1273  0.0865  0.0766 -0.2581
+guided_nu_delight_cal               0.1238  0.0788  0.0685 -0.0214
+guided_nu_delight_cal+sm16_rm       0.1238  0.0788  0.0685 -0.0214
+guided_nu_ensemble                  0.1232  0.0795  0.0691 -0.2221
+latent_upper_bound                  0.0129  0.0132  0.0132 -0.0052
+trellis_const                       0.1399  0.0992  0.0877 -0.2971
+trellis_ensemble                    0.1357  0.0904  0.0780 -0.2743
+trellis_ensemble_delight            0.1375  0.0907  0.0781 -0.3056
+trellis_ensemble_delight+sm16_rm    0.1375  0.0907  0.0781 -0.3056
+trellis_ensemble_delight_cal        0.1293  0.0879  0.0776 -0.0151
+  input as albedo: slope of log(pred/gt brightness) over log(gt brightness): -0.43
+  TRELLIS.2 (unguided, 1024): slope of log(pred/gt brightness) over log(gt brightness): -0.02
+  UnBake 1024 (rebake + visibility + SuperMat 16v, beta 1): slope of log(pred/gt brightness) over log(gt brightness): -0.02
+  guided_full_detail: slope of log(pred/gt brightness) over log(gt brightness): -0.02
+  guided_full_detail+sm16_rm: slope of log(pred/gt brightness) over log(gt brightness): -0.02
+  guided_nu: slope of log(pred/gt brightness) over log(gt brightness): -0.02
+  guided_nu+sm16_rm: slope of log(pred/gt brightness) over log(gt brightness): -0.02
+  guided_nu_const: slope of log(pred/gt brightness) over log(gt brightness): -0.02
+  guided_nu_const_delight: slope of log(pred/gt brightness) over log(gt brightness): -0.01
+  guided_nu_delight: slope of log(pred/gt brightness) over log(gt brightness): -0.07
+  guided_nu_delight+sm16_rm: slope of log(pred/gt brightness) over log(gt brightness): -0.07
+  guided_nu_delight1+sm16_rm: slope of log(pred/gt brightness) over log(gt brightness): -0.01
+  guided_nu_delight_cal: slope of log(pred/gt brightness) over log(gt brightness): -0.39
+  guided_nu_delight_cal+sm16_rm: slope of log(pred/gt brightness) over log(gt brightness): -0.39
+  guided_nu_ensemble: slope of log(pred/gt brightness) over log(gt brightness): -0.08
+  latent_upper_bound: slope of log(pred/gt brightness) over log(gt brightness): +0.01
+  trellis_const: slope of log(pred/gt brightness) over log(gt brightness): -0.02
+  trellis_ensemble: slope of log(pred/gt brightness) over log(gt brightness): -0.08
+  trellis_ensemble_delight: slope of log(pred/gt brightness) over log(gt brightness): -0.06
+  trellis_ensemble_delight+sm16_rm: slope of log(pred/gt brightness) over log(gt brightness): -0.06
+  trellis_ensemble_delight_cal: slope of log(pred/gt brightness) over log(gt brightness): -0.40
+
+Per object (n = objects), difference to guided_full_detail+sm16_rm: mean [95% bootstrap CI], Wilcoxon p, objects better
+
+uv base_color
+  input as albedo                   +0.0652 [+0.0380, +0.0970]  p=0.000  3/30
+  TRELLIS.2 (unguided, 1024)        +0.0077 [+0.0018, +0.0136]  p=0.029  10/30
+  UnBake 1024 (rebake + visibility + SuperMat 16v, beta 1)  -0.0044 [-0.0082, -0.0014]  p=0.020  21/30
+  guided_full_detail                +0.0000 [+0.0000, +0.0000]  p=1.000  0/30
+  guided_nu                         -0.0051 [-0.0093, -0.0015]  p=0.023  19/30
+  guided_nu+sm16_rm                 -0.0051 [-0.0093, -0.0015]  p=0.023  19/30
+  guided_nu_const                   -0.0051 [-0.0093, -0.0015]  p=0.023  19/30
+  guided_nu_const_delight           -0.0050 [-0.0080, -0.0022]  p=0.000  24/30
+  guided_nu_delight                 -0.0076 [-0.0150, +0.0017]  p=0.001  22/30
+  guided_nu_delight+sm16_rm         -0.0076 [-0.0150, +0.0017]  p=0.001  22/30
+  guided_nu_delight1+sm16_rm        -0.0050 [-0.0080, -0.0022]  p=0.000  24/30
+  guided_nu_delight_cal             -0.0084 [-0.0237, +0.0079]  p=0.198  20/30
+  guided_nu_delight_cal+sm16_rm     -0.0084 [-0.0237, +0.0079]  p=0.198  20/30
+  guided_nu_ensemble                -0.0090 [-0.0173, +0.0007]  p=0.001  23/30
+  latent_upper_bound                -0.1193 [-0.1387, -0.1011]  p=0.000  30/30
+  trellis_const                     +0.0077 [+0.0018, +0.0136]  p=0.029  10/30
+  trellis_ensemble                  +0.0034 [-0.0079, +0.0185]  p=0.700  15/30
+  trellis_ensemble_delight          +0.0053 [-0.0055, +0.0199]  p=1.000  15/30
+  trellis_ensemble_delight+sm16_rm  +0.0053 [-0.0055, +0.0199]  p=1.000  15/30
+  trellis_ensemble_delight_cal      -0.0030 [-0.0212, +0.0173]  p=0.339  17/30
+
+uv roughness
+  input as albedo                   +0.0523 [+0.0245, +0.0826]  p=0.001  8/30
+  TRELLIS.2 (unguided, 1024)        +0.1678 [+0.0860, +0.2481]  p=0.001  6/30
+  UnBake 1024 (rebake + visibility + SuperMat 16v, beta 1)  +0.0666 [+0.0218, +0.1148]  p=0.004  8/30
+  guided_full_detail                +0.0666 [+0.0218, +0.1148]  p=0.004  8/30
+  guided_nu                         +0.1676 [+0.0854, +0.2480]  p=0.001  6/30
+  guided_nu+sm16_rm                 +0.0000 [+0.0000, +0.0000]  p=1.000  0/30
+  guided_nu_const                   +0.0521 [+0.0243, +0.0822]  p=0.001  8/30
+  guided_nu_const_delight           +0.0521 [+0.0243, +0.0822]  p=0.001  8/30
+  guided_nu_delight                 +0.0521 [+0.0243, +0.0822]  p=0.001  8/30
+  guided_nu_delight+sm16_rm         +0.0000 [+0.0000, +0.0000]  p=1.000  0/30
+  guided_nu_delight1+sm16_rm        +0.0000 [+0.0000, +0.0000]  p=1.000  0/30
+  guided_nu_delight_cal             +0.0521 [+0.0243, +0.0822]  p=0.001  8/30
+  guided_nu_delight_cal+sm16_rm     +0.0000 [+0.0000, +0.0000]  p=1.000  0/30
+  guided_nu_ensemble                +0.0521 [+0.0243, +0.0822]  p=0.001  8/30
+  latent_upper_bound                -0.1768 [-0.2081, -0.1457]  p=0.000  30/30
+  trellis_const                     +0.0521 [+0.0243, +0.0822]  p=0.001  8/30
+  trellis_ensemble                  +0.0521 [+0.0243, +0.0822]  p=0.001  8/30
+  trellis_ensemble_delight          +0.0521 [+0.0243, +0.0822]  p=0.001  8/30
+  trellis_ensemble_delight+sm16_rm  +0.0000 [+0.0000, +0.0000]  p=1.000  0/30
+  trellis_ensemble_delight_cal      +0.0521 [+0.0243, +0.0822]  p=0.001  8/30
+
+uv metallic
+  input as albedo                   +0.0497 [-0.0102, +0.1175]  p=0.382  13/30
+  TRELLIS.2 (unguided, 1024)        +0.0663 [-0.0092, +0.1490]  p=0.198  14/30
+  UnBake 1024 (rebake + visibility + SuperMat 16v, beta 1)  +0.0113 [-0.0208, +0.0465]  p=0.626  12/30
+  guided_full_detail                +0.0113 [-0.0208, +0.0465]  p=0.626  12/30
+  guided_nu                         +0.0654 [-0.0101, +0.1484]  p=0.229  14/30
+  guided_nu+sm16_rm                 +0.0000 [+0.0000, +0.0000]  p=1.000  0/30
+  guided_nu_const                   +0.0497 [-0.0102, +0.1175]  p=0.382  13/30
+  guided_nu_const_delight           +0.0497 [-0.0102, +0.1175]  p=0.382  13/30
+  guided_nu_delight                 +0.0497 [-0.0102, +0.1175]  p=0.382  13/30
+  guided_nu_delight+sm16_rm         +0.0000 [+0.0000, +0.0000]  p=1.000  0/30
+  guided_nu_delight1+sm16_rm        +0.0000 [+0.0000, +0.0000]  p=1.000  0/30
+  guided_nu_delight_cal             +0.0497 [-0.0102, +0.1175]  p=0.382  13/30
+  guided_nu_delight_cal+sm16_rm     +0.0000 [+0.0000, +0.0000]  p=1.000  0/30
+  guided_nu_ensemble                +0.0497 [-0.0102, +0.1175]  p=0.382  13/30
+  latent_upper_bound                -0.2563 [-0.3165, -0.1999]  p=0.000  30/30
+  trellis_const                     +0.0497 [-0.0102, +0.1175]  p=0.382  13/30
+  trellis_ensemble                  +0.0497 [-0.0102, +0.1175]  p=0.382  13/30
+  trellis_ensemble_delight          +0.0497 [-0.0102, +0.1175]  p=0.382  13/30
+  trellis_ensemble_delight+sm16_rm  +0.0000 [+0.0000, +0.0000]  p=1.000  0/30
+  trellis_ensemble_delight_cal      +0.0497 [-0.0102, +0.1175]  p=0.382  13/30
+
+uv base_color si3
+  input as albedo                   +0.0682 [+0.0441, +0.0951]  p=0.000  4/30
+  TRELLIS.2 (unguided, 1024)        +0.0055 [-0.0030, +0.0134]  p=0.035  9/30
+  UnBake 1024 (rebake + visibility + SuperMat 16v, beta 1)  -0.0045 [-0.0086, -0.0011]  p=0.040  17/30
+  guided_full_detail                +0.0000 [+0.0000, +0.0000]  p=1.000  0/30
+  guided_nu                         -0.0039 [-0.0085, -0.0001]  p=0.237  16/30
+  guided_nu+sm16_rm                 -0.0039 [-0.0085, -0.0001]  p=0.237  16/30
+  guided_nu_const                   -0.0039 [-0.0085, -0.0001]  p=0.237  16/30
+  guided_nu_const_delight           -0.0055 [-0.0087, -0.0028]  p=0.000  24/30
+  guided_nu_delight                 -0.0129 [-0.0182, -0.0072]  p=0.000  27/30
+  guided_nu_delight+sm16_rm         -0.0129 [-0.0182, -0.0072]  p=0.000  27/30
+  guided_nu_delight1+sm16_rm        -0.0055 [-0.0087, -0.0028]  p=0.000  24/30
+  guided_nu_delight_cal             -0.0137 [-0.0192, -0.0077]  p=0.000  27/30
+  guided_nu_delight_cal+sm16_rm     -0.0137 [-0.0192, -0.0077]  p=0.000  27/30
+  guided_nu_ensemble                -0.0130 [-0.0193, -0.0063]  p=0.000  26/30
+  latent_upper_bound                -0.0690 [-0.0804, -0.0581]  p=0.000  30/30
+  trellis_const                     +0.0055 [-0.0030, +0.0134]  p=0.035  9/30
+  trellis_ensemble                  -0.0041 [-0.0176, +0.0147]  p=0.092  19/30
+  trellis_ensemble_delight          -0.0040 [-0.0159, +0.0140]  p=0.011  20/30
+  trellis_ensemble_delight+sm16_rm  -0.0040 [-0.0159, +0.0140]  p=0.011  20/30
+  trellis_ensemble_delight_cal      -0.0045 [-0.0166, +0.0136]  p=0.011  20/30
+
+relit LPIPS
+  input as albedo                   +0.0021 [-0.0020, +0.0058]  p=0.092  9/30
+  TRELLIS.2 (unguided, 1024)        +0.0192 [+0.0135, +0.0252]  p=0.000  1/30
+  UnBake 1024 (rebake + visibility + SuperMat 16v, beta 1)  +0.0087 [+0.0047, +0.0131]  p=0.000  8/30
+  guided_nu_delight                 -0.0024 [-0.0045, -0.0002]  p=0.050  17/30
+  guided_nu_delight+sm16_rm         -0.0033 [-0.0058, -0.0007]  p=0.000  25/30
+  guided_nu_delight_cal+sm16_rm     -0.0029 [-0.0066, +0.0004]  p=0.026  23/30
+  latent_upper_bound                -0.0475 [-0.0639, -0.0328]  p=0.000  30/30
+  trellis_ensemble_delight+sm16_rm  +0.0012 [-0.0013, +0.0038]  p=0.158  10/30
+
+relit PSNR
+  input as albedo                   -1.5637 [-2.3453, -0.7613]  p=0.001  9/30
+  TRELLIS.2 (unguided, 1024)        -3.0727 [-4.0519, -2.0939]  p=0.000  6/30
+  UnBake 1024 (rebake + visibility + SuperMat 16v, beta 1)  -0.6197 [-1.0115, -0.2537]  p=0.005  9/30
+  guided_nu_delight                 +0.1972 [-0.3585, +0.7079]  p=0.339  19/30
+  guided_nu_delight+sm16_rm         +0.3357 [-0.0190, +0.6231]  p=0.001  22/30
+  guided_nu_delight_cal+sm16_rm     -0.4463 [-1.1525, +0.2433]  p=0.262  12/30
+  latent_upper_bound               +25.4166 [+23.2168, +27.8258]  p=0.000  30/30
+  trellis_ensemble_delight+sm16_rm  -0.2166 [-0.7125, +0.2368]  p=0.529  12/30
+
+relit SSIM
+  input as albedo                   -0.0022 [-0.0202, +0.0156]  p=1.000  17/30
+  TRELLIS.2 (unguided, 1024)        -0.1428 [-0.1745, -0.1116]  p=0.000  2/30
+  UnBake 1024 (rebake + visibility + SuperMat 16v, beta 1)  -0.0383 [-0.0520, -0.0248]  p=0.000  7/30
+  guided_nu_delight                 +0.0210 [+0.0084, +0.0329]  p=0.003  23/30
+  guided_nu_delight+sm16_rm         +0.0266 [+0.0180, +0.0349]  p=0.000  28/30
+  guided_nu_delight_cal+sm16_rm     +0.0134 [-0.0020, +0.0286]  p=0.052  21/30
+  latent_upper_bound                +0.2018 [+0.1714, +0.2350]  p=0.000  30/30
+  trellis_ensemble_delight+sm16_rm  +0.0037 [-0.0114, +0.0163]  p=0.158  17/30
+

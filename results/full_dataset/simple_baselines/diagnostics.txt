@@ -1,0 +1,46 @@
+0858f81fb807 done
+19abae83e251 done
+2691259385c3 done
+33aaff3896c5 done
+36c371f974e7 done
+3d95d9cfe60a done
+4f2ec1e79c1c done
+5554c97f7ed6 done
+58a654473132 done
+687b0d72415c done
+73168365be5f done
+733b441616ae done
+796f7904373b done
+7fc1eee0889b done
+85e399508171 done
+8e4a64d3d0a5 done
+8f924396acf4 done
+9262dae6365a done
+935ab7e542cb done
+93bf472ffcbe done
+93dc48548262 done
+97dd0d215fd4 done
+b11072d156ea done
+bfddc9e0f161 done
+d6aafd92c60a done
+d7ef44f7352d done
+d928b3bfedbb done
+eb1cdd64db00 done
+f031ba1896e3 done
+fce7e0cc1637 done
+
+Base color, mean over inputs: MAE, scale-invariant MAE (one scale / per channel), brightness log ratio
+method                                 MAE     si1     si3   log b
+input as albedo                     0.1975  0.1575  0.1503 -0.4807
+TRELLIS.2 (unguided, 1024)          0.1399  0.0992  0.0877 -0.2971
+simple_ao                           0.1950  0.1493  0.1419 -0.4786
+simple_retinex                      0.1871  0.1353  0.1263 -0.3457
+simple_sh                           0.1799  0.1168  0.1040 -0.4231
+  input as albedo: slope of log(pred/gt brightness) over log(gt brightness): -0.43
+  TRELLIS.2 (unguided, 1024): slope of log(pred/gt brightness) over log(gt brightness): -0.02
+  simple_ao: slope of log(pred/gt brightness) over log(gt brightness): -0.39
+  simple_retinex: slope of log(pred/gt brightness) over log(gt brightness): -0.50
+  simple_sh: slope of log(pred/gt brightness) over log(gt brightness): -0.38
+
+Per object (n = objects), difference to trellis_unguided_1024: mean [95% bootstrap CI], Wilcoxon p, objects better
+
