@@ -1,0 +1,162 @@
+{
+  "summary": {
+    "met_loo": 0.32116658236525303,
+    "met_soft": 0.26685905318068526,
+    "met_zero": 0.31657711032432456,
+    "rough_loo": 0.2021321730863699,
+    "rough_pred": 0.19071342563933952,
+    "rough_const": 0.2430125571066379
+  },
+  "per_object": {
+    "0858f81fb80747201d2121dba84a743bc4e5bfeae4ef8095275191cffa2958b6": {
+      "tau": 0.15,
+      "centre": 0.3,
+      "alpha": 1.0
+    },
+    "19abae83e2515ad86f3387ad48a82d4165cc4d7f0ba9b9f45ac5450fe76ed44b": {
+      "tau": 0.15,
+      "centre": 0.3,
+      "alpha": 1.0
+    },
+    "2691259385c3d9b7797db8f0090458f4e68b8306b9110e2b225f9ff1fa90f003": {
+      "tau": 0.15,
+      "centre": 0.3,
+      "alpha": 1.0
+    },
+    "33aaff3896c50482c63448bec23284e6c99a38278aff9a948cd12b650d83877f": {
+      "tau": 0.15,
+      "centre": 0.3,
+      "alpha": 1.0
+    },
+    "36c371f974e7e00bdededdc8327bf1c94eba0aa5e83ce8458bb56fe0bf2c439e": {
+      "tau": 0.15,
+      "centre": 0.3,
+      "alpha": 1.0
+    },
+    "3d95d9cfe60aac0089f5969c10a278264205ec055c1a23b9767b6275eea3ea76": {
+      "tau": 0.15,
+      "centre": 0.3,
+      "alpha": 1.0
+    },
+    "4f2ec1e79c1c1286fba9797430ac6454002ab41a06fd3f1f5675920b33d9f7f3": {
+      "tau": 0.15,
+      "centre": 0.3,
+      "alpha": 0.5
+    },
+    "5554c97f7ed6f97df6beecb327ced7e0e0d15e634da7200039e732a87cafabda": {
+      "tau": 0.15,
+      "centre": 0.3,
+      "alpha": 1.0
+    },
+    "58a654473132c3587e035965b125f14b6bd14db6410ee1849921619e1f86b7ae": {
+      "tau": 0.15,
+      "centre": 0.3,
+      "alpha": 1.0
+    },
+    "687b0d72415c8e9d3d6d95c894a99b5a90f846929cd501679afc08543f152fec": {
+      "tau": 0.15,
+      "centre": 0.3,
+      "alpha": 1.0
+    },
+    "73168365be5f368671aa3ba9d3e692c4816aa5563ce7bc7bbcd8be81806444af": {
+      "tau": 0.15,
+      "centre": 0.3,
+      "alpha": 1.0
+    },
+    "733b441616aed72571542e648f1f92facb0816e178c0d6bd400a195dc9aaa944": {
+      "tau": 0.15,
+      "centre": 0.3,
+      "alpha": 1.0
+    },
+    "796f7904373bb0c75440245a2e4c0bdb499aebf1947004ba095b8f1c50325999": {
+      "tau": 0.15,
+      "centre": 0.3,
+      "alpha": 1.0
+    },
+    "7fc1eee0889b1783ca84748fc9f9e016dbeed419bb79225c6ace8eabe9aef613": {
+      "tau": 0.15,
+      "centre": 0.3,
+      "alpha": 1.0
+    },
+    "85e3995081716c13c1069841d33b80f9ae0ed201e72ca61eea60f210266ef997": {
+      "tau": 0.15,
+      "centre": 0.3,
+      "alpha": 1.0
+    },
+    "8e4a64d3d0a51acf29a1cd12588e2bb98625630a170abe3b12399beb2c799f34": {
+      "tau": 0.15,
+      "centre": 0.3,
+      "alpha": 1.0
+    },
+    "8f924396acf4383456a622e8d74c15fe2e3026886a6f0b8440cd9f6fc2e80721": {
+      "tau": 0.15,
+      "centre": 0.3,
+      "alpha": 1.0
+    },
+    "9262dae6365ab9eb68967f9c310315db61306c3744035fc5a0aaa7adecc68c56": {
+      "tau": 0.15,
+      "centre": 0.3,
+      "alpha": 1.0
+    },
+    "935ab7e542cba8137e9c1c535ad91cc1aedba7e75d57acb20f8fcb8fded967a9": {
+      "tau": 0.4,
+      "centre": 0.7,
+      "alpha": 0.0
+    },
+    "93bf472ffcbead96fb859107e8958f61da755c7cdf1e7fa62910edfbfaf47600": {
+      "tau": 0.15,
+      "centre": 0.3,
+      "alpha": 1.0
+    },
+    "93dc48548262c55fa0de85b7527800e544fc812c631427861da3eff5505cc57b": {
+      "tau": 0.15,
+      "centre": 0.3,
+      "alpha": 1.0
+    },
+    "97dd0d215fd4469681c3a5cb51cf453e3385f8c8e2c1496822a534949542d639": {
+      "tau": 0.15,
+      "centre": 0.3,
+      "alpha": 1.0
+    },
+    "b11072d156ea6665acfe483e2a4e89a0e68303cb1d4ffa87b8a6fab250eac221": {
+      "tau": 0.15,
+      "centre": 0.3,
+      "alpha": 1.0
+    },
+    "bfddc9e0f161412e6458b94d52a214662bd9ba6364764f947b240105d11b40ea": {
+      "tau": 0.15,
+      "centre": 0.3,
+      "alpha": 1.0
+    },
+    "d6aafd92c60a742101efe99ac33529b45d97a2fc54986ff106be685e0c2b5ef1": {
+      "tau": 0.15,
+      "centre": 0.3,
+      "alpha": 1.0
+    },
+    "d7ef44f7352d8351c74c56f1122d1071538d722fc9414e88e467b52eca19a6b7": {
+      "tau": 0.15,
+      "centre": 0.3,
+      "alpha": 1.0
+    },
+    "d928b3bfedbbe50664457c6b9c77d4ecb43bb60ddc029a104bc91bd86789f528": {
+      "tau": 0.15,
+      "centre": 0.3,
+      "alpha": 1.0
+    },
+    "eb1cdd64db008a103a6dff7ffbe8acc5ebdd0bdf3c13ab54867976619b498f87": {
+      "tau": 0.15,
+      "centre": 0.3,
+      "alpha": 1.0
+    },
+    "f031ba1896e34a2501c3056a015ea312f335ea03644bcdd912b454654e5d7307": {
+      "tau": 0.15,
+      "centre": 0.3,
+      "alpha": 1.0
+    },
+    "fce7e0cc1637d805aac94f4e747ccc2660f1ef66d12455f40dfea41f269fa367": {
+      "tau": 0.15,
+      "centre": 0.3,
+      "alpha": 1.0
+    }
+  }
+}
