@@ -21,6 +21,7 @@ Finished inputs (meta.json) are skipped, so rerunning continues a run. Apart fro
 per-view SuperMat outputs are stored (~1 MB per input), and only when SuperMat has to run.
 """
 import os
+import sys
 
 os.environ.setdefault("HF_HOME", "/tmp/hf_cache/")
 os.environ["ATTN_BACKEND"] = "xformers"
@@ -187,7 +188,7 @@ def prior_for(item, lighting, obs):
 print("[3/3] Guided material stage")
 flow = pipeline.models[f"tex_slat_flow_model_{res}"].cuda()
 decoder = pipeline.models["tex_slat_decoder"].cuda()
-done = 0
+done, skipped = 0, []
 for n, (item, lightings) in enumerate(pending):
     glb0 = lightings[0].baked()
     frame = frame_of(glb0)
@@ -205,9 +206,24 @@ for n, (item, lightings) in enumerate(pending):
         cond = torch.load(cond_file(item, lighting))
         cond, neg = cond if isinstance(cond, tuple) else (cond, torch.zeros_like(cond))  # files of the older layout
         cond = {"cond": cond.cuda(), "neg_cond": neg.cuda()}
-        slat, history = G.guided_sample(pipeline, flow, decoder, cond, shape_slat, None if args.no_guide else guide,
-                                        args.seed, tuple(args.guide_t), args.iters, args.lr, log=lambda *a: None,
-                                        lr_schedule=args.lr_schedule, renoise=args.renoise)
+        oom = False
+        try:
+            slat, history = G.guided_sample(pipeline, flow, decoder, cond, shape_slat,
+                                            None if args.no_guide else guide, args.seed, tuple(args.guide_t),
+                                            args.iters, args.lr, log=lambda *a: None, lr_schedule=args.lr_schedule,
+                                            renoise=args.renoise)
+        except (torch.cuda.OutOfMemoryError, RuntimeError) as e:  # on a MIG slice an OOM can surface as an NVML assert
+            if not isinstance(e, torch.cuda.OutOfMemoryError) and "NVML" not in str(e) and "out of memory" not in str(e):
+                raise
+            oom = True
+        if oom:  # cleaned up only here: until the except block ends, its traceback keeps the step's tensors alive
+            print(f"    SKIPPED {lighting.name}: GPU out of memory ({shape_slat.feats.shape[0]} latent voxels)", flush=True)
+            del obs, prior, guide, cond
+            gc.collect()
+            torch.cuda.empty_cache()
+            flow.cuda()
+            skipped.append(input_name(item, lighting))
+            continue
         with torch.no_grad():
             pbr = decoder(slat) * 0.5 + 0.5
             _, final = guide(pbr)
@@ -242,4 +258,10 @@ for n, (item, lightings) in enumerate(pending):
     del shape_slat
     torch.cuda.empty_cache()
 
-print(f"Saved {done} predictions to {output_dir}/")
+print(f"Saved {done} predictions to {output_dir}/"
+      + (f"; skipped (GPU out of memory): {', '.join(skipped)}" if skipped else ""), flush=True)
+retry = int(os.environ.get("UNBAKE_GUIDED_RETRY", "0"))
+if skipped and retry < 3:  # a fresh process has unfragmented GPU memory: the skipped inputs usually fit there
+    print(f"Retrying {len(skipped)} skipped inputs in a fresh process ({retry + 1}/3)", flush=True)
+    os.environ["UNBAKE_GUIDED_RETRY"] = str(retry + 1)
+    os.execv(sys.executable, [sys.executable, "-m", "unbake.guided_dataset", *sys.argv[1:]])
