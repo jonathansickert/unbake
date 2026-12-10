@@ -94,6 +94,7 @@ def visibility_transfer(centers, normals, positions, faces, resolution, num_dirs
     dirs = fibonacci_dirs(num_dirs)
     T = torch.zeros(len(p), 9, device="cuda")
     unoccluded = torch.zeros(len(p), device="cuda")
+    hemisphere = torch.zeros(len(p), device="cuda")  # directions above each point's tangent plane
     for d in dirs:
         dn = d.numpy().astype(np.float64)
         c2w = c2w_matrix(dn, (0, 1, 0) if abs(dn[2]) > 0.95 else (0, 0, 1))
@@ -109,8 +110,8 @@ def visibility_transfer(centers, normals, positions, faces, resolution, num_dirs
         cos = (normals @ d.cuda()).clamp(min=0)
         T += (vis * cos)[:, None] * sh9(d.cuda()[None])
         unoccluded += vis * (cos > 0)
-    hemisphere = (normals @ dirs.cuda().T > 0).sum(-1).clamp(min=1)
-    return T * (4 * math.pi / num_dirs), unoccluded / hemisphere
+        hemisphere += cos > 0  # accumulated here: a (points x directions) matrix needs >12 GB for dense meshes
+    return T * (4 * math.pi / num_dirs), unoccluded / hemisphere.clamp(min=1)
 
 
 def frame_normals(n: np.ndarray) -> np.ndarray:
@@ -234,7 +235,7 @@ class Rebake:
 
 # ----------------------------------------------------------------------------------------- guided sampling
 def guided_sample(pipeline, flow, decoder, cond, shape_slat, rebake, seed, guide_t=(0.0, 0.8), iters=3, lr=0.05,
-                  log=print, lr_schedule="const", renoise=None):
+                  log=print, lr_schedule="const", renoise=None, offload_flow=True):
     """TRELLIS.2 texture-latent sampling (as Trellis2TexturingPipeline.sample_tex_slat) with rebake guidance at
     the steps with guide_t[0] <= t <= guide_t[1]. rebake=None gives the unguided sample.
 
@@ -244,7 +245,9 @@ def guided_sample(pipeline, flow, decoder, cond, shape_slat, rebake, seed, guide
     lr_schedule "nu" shrinks the step with the posterior variance of x0 given x_t (Pokle et al. 2024; for
     x_t = (1 - t) x0 + t eps and unit-variance data nu_t^2 = t^2 / (t^2 + (1 - t)^2)), relative to the first
     guided step: lr_t = lr * nu_t^2 / nu_t0^2. lr_schedule "t" scales it linearly with t instead, lr_t = lr * t / t0,
-    as FlowDPS (Kim et al. 2025) weights its data-consistency step."""
+    as FlowDPS (Kim et al. 2025) weights its data-consistency step.
+    offload_flow moves the flow model to the CPU during the guided corrections (dense meshes at 1024^3 do not fit
+    into 24 GB otherwise); the result is the same."""
     sampler = pipeline.tex_slat_sampler
     params = dict(pipeline.tex_slat_sampler_params)
     steps, rescale_t = params.pop("steps", 50), params.pop("rescale_t", 1.0)
@@ -275,6 +278,9 @@ def guided_sample(pipeline, flow, decoder, cond, shape_slat, rebake, seed, guide
             continue
         f = x0.feats.detach().clone().requires_grad_(True)
         lr_t = lr * {"nu": nu2(t) / nu2_first, "t": t / guided[0]}.get(lr_schedule, 1.0) if guided else lr
+        if offload_flow:  # the flow transformer (~2.6 GB) idles during the decoder backward passes
+            flow.cpu()
+            torch.cuda.empty_cache()
         for k in range(iters):
             with torch.enable_grad():
                 pbr = decoder(x0.replace(f) * t_std + t_mean) * 0.5 + 0.5
@@ -294,6 +300,8 @@ def guided_sample(pipeline, flow, decoder, cond, shape_slat, rebake, seed, guide
         extra = "".join(f", {k} {history[-1][k]:.4f}" for k in history[-1] if k.startswith("l2d_"))
         log(f"    step {i:2d} t={t:.3f}: loss {history[-iters]['loss']:.5f} -> {history[-1]['loss']:.5f} "
             f"(rebake {history[-1]['rebake']:.5f}, MAE {history[-1]['mae']:.4f}{extra}, matched {history[-1]['matched']:.0%})")
+        if offload_flow:
+            flow.cuda()
         x0 = x0.replace(f.detach())
         eta = eta_of(t_prev)
         if eta:  # partly fresh noise instead of the predicted noise only
