@@ -1,0 +1,65 @@
+0858f81fb807 done
+19abae83e251 done
+2691259385c3 done
+33aaff3896c5 done
+36c371f974e7 done
+3d95d9cfe60a done
+4f2ec1e79c1c done
+5554c97f7ed6 done
+58a654473132 done
+687b0d72415c done
+73168365be5f done
+733b441616ae done
+796f7904373b done
+7fc1eee0889b done
+85e399508171 done
+8e4a64d3d0a5 done
+8f924396acf4 done
+9262dae6365a done
+935ab7e542cb done
+93bf472ffcbe done
+93dc48548262 done
+97dd0d215fd4 done
+b11072d156ea done
+bfddc9e0f161 done
+d6aafd92c60a done
+d7ef44f7352d done
+d928b3bfedbb done
+eb1cdd64db00 done
+f031ba1896e3 done
+fce7e0cc1637 done
+
+Base color, mean over inputs: MAE, scale-invariant MAE (one scale / per channel), brightness log ratio
+method                                 MAE     si1     si3   log b
+input as albedo                     0.1975  0.1575  0.1503 -0.4807
+SuperMat                            0.1300  0.0801  0.0743 -0.0440
+blend50                             0.1153  0.0672  0.0594 -0.0948
+ours                                0.1247  0.0798  0.0692 -0.2485
+  input as albedo: slope of log(pred/gt brightness) over log(gt brightness): -0.43
+  SuperMat: slope of log(pred/gt brightness) over log(gt brightness): -0.40
+  blend50: slope of log(pred/gt brightness) over log(gt brightness): -0.31
+  ours: slope of log(pred/gt brightness) over log(gt brightness): -0.07
+
+Per object (n = objects), difference to blend50: mean [95% bootstrap CI], Wilcoxon p, objects better
+
+uv base_color
+  input as albedo                   +0.0822 [+0.0549, +0.1130]  p=0.000  3/30
+  SuperMat                          +0.0147 [+0.0044, +0.0260]  p=0.004  8/30
+  ours                              +0.0094 [-0.0031, +0.0213]  p=0.011  7/30
+
+uv roughness
+  input as albedo                   +0.0523 [+0.0245, +0.0826]  p=0.001  8/30
+  SuperMat                          +0.0101 [-0.0190, +0.0394]  p=0.490  14/30
+  ours                              +0.0000 [+0.0000, +0.0000]  p=1.000  0/30
+
+uv metallic
+  input as albedo                   +0.0497 [-0.0102, +0.1175]  p=0.382  13/30
+  SuperMat                          +0.0185 [-0.0207, +0.0606]  p=0.543  13/30
+  ours                              +0.0000 [+0.0000, +0.0000]  p=1.000  0/30
+
+uv base_color si3
+  input as albedo                   +0.0909 [+0.0666, +0.1191]  p=0.000  2/30
+  SuperMat                          +0.0148 [+0.0093, +0.0212]  p=0.000  4/30
+  ours                              +0.0098 [+0.0030, +0.0173]  p=0.005  7/30
+
+Saved /tmp/hrathai-comb/eval_all/diagnostics.json
