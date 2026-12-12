@@ -25,3 +25,8 @@ Guided seeds: rebake loss with visibility, no 2D prior (`--beta 0`), step size s
   shrinking roughness 0.202, both worse than the fused maps as they are, 0.267 / 0.191) and the learned brightness
   estimator (`unbake.learned_brightness`: removes the mean brightness bias but raises the base color MAE,
   0.127 -> 0.133).
+- `final_v11/blend_weight/`: base color of UnBake and SuperMat averaged per texel in linear color, weight w for UnBake
+  (roughness / metallic from UnBake): `python unbake/blend.py --a <unbake> --b <supermat> --w <w> --output <out>` for
+  w = 0, 0.25, 0.5, 0.75, 1.
+- `final_v11/seed_count/`: ensemble of 1, 2 and 3 guided seeds (42; 42, 1; 42, 1, 2) with `unbake.ensemble --const-rm`
+  and `unbake.delight`, folders `seeds{1,2,3}_delight` (UV metrics only; roughness / metallic are constants here).

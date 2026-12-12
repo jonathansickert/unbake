@@ -1,0 +1,82 @@
+0858f81fb807 done
+19abae83e251 done
+2691259385c3 done
+33aaff3896c5 done
+36c371f974e7 done
+3d95d9cfe60a done
+4f2ec1e79c1c done
+5554c97f7ed6 done
+58a654473132 done
+687b0d72415c done
+73168365be5f done
+733b441616ae done
+796f7904373b done
+7fc1eee0889b done
+85e399508171 done
+8e4a64d3d0a5 done
+8f924396acf4 done
+9262dae6365a done
+935ab7e542cb done
+93bf472ffcbe done
+93dc48548262 done
+97dd0d215fd4 done
+b11072d156ea done
+bfddc9e0f161 done
+d6aafd92c60a done
+d7ef44f7352d done
+d928b3bfedbb done
+eb1cdd64db00 done
+f031ba1896e3 done
+fce7e0cc1637 done
+
+Base color, mean over inputs: MAE, scale-invariant MAE (one scale / per channel), brightness log ratio
+method                                 MAE     si1     si3   log b
+input as albedo                     0.1975  0.1575  0.1503 -0.4807
+ens2                                0.1257  0.0838  0.0739 -0.2386
+ens3                                0.1232  0.0795  0.0691 -0.2221
+seed42_raw                          0.1272  0.0879  0.0783 -0.2367
+seeds1_delight                      0.1273  0.0865  0.0766 -0.2581
+seeds2_delight                      0.1268  0.0836  0.0734 -0.2636
+seeds3_delight                      0.1247  0.0798  0.0692 -0.2485
+  input as albedo: slope of log(pred/gt brightness) over log(gt brightness): -0.43
+  ens2: slope of log(pred/gt brightness) over log(gt brightness): -0.06
+  ens3: slope of log(pred/gt brightness) over log(gt brightness): -0.08
+  seed42_raw: slope of log(pred/gt brightness) over log(gt brightness): -0.02
+  seeds1_delight: slope of log(pred/gt brightness) over log(gt brightness): -0.01
+  seeds2_delight: slope of log(pred/gt brightness) over log(gt brightness): -0.04
+  seeds3_delight: slope of log(pred/gt brightness) over log(gt brightness): -0.07
+
+Per object (n = objects), difference to seeds3_delight: mean [95% bootstrap CI], Wilcoxon p, objects better
+
+uv base_color
+  input as albedo                   +0.0728 [+0.0418, +0.1072]  p=0.000  3/30
+  ens2                              +0.0010 [-0.0035, +0.0054]  p=0.299  12/30
+  ens3                              -0.0014 [-0.0040, +0.0009]  p=0.404  17/30
+  seed42_raw                        +0.0025 [-0.0062, +0.0093]  p=0.047  9/30
+  seeds1_delight                    +0.0026 [-0.0065, +0.0095]  p=0.070  10/30
+  seeds2_delight                    +0.0021 [-0.0024, +0.0062]  p=0.177  11/30
+
+uv roughness
+  input as albedo                   +0.0002 [-0.0003, +0.0008]  p=0.371  13/30
+  ens2                              +0.0000 [+0.0000, +0.0000]  p=1.000  0/30
+  ens3                              +0.0000 [+0.0000, +0.0000]  p=1.000  0/30
+  seed42_raw                        +0.1155 [+0.0302, +0.2017]  p=0.045  12/30
+  seeds1_delight                    +0.0000 [+0.0000, +0.0000]  p=1.000  0/30
+  seeds2_delight                    +0.0000 [+0.0000, +0.0000]  p=1.000  0/30
+
+uv metallic
+  input as albedo                   +0.0000 [+0.0000, +0.0000]  p=1.000  0/30
+  ens2                              +0.0000 [+0.0000, +0.0000]  p=1.000  0/30
+  ens3                              +0.0000 [+0.0000, +0.0000]  p=1.000  0/30
+  seed42_raw                        +0.0157 [-0.1024, +0.1322]  p=0.792  14/30
+  seeds1_delight                    +0.0000 [+0.0000, +0.0000]  p=1.000  0/30
+  seeds2_delight                    +0.0000 [+0.0000, +0.0000]  p=1.000  0/30
+
+uv base_color si3
+  input as albedo                   +0.0811 [+0.0543, +0.1100]  p=0.000  3/30
+  ens2                              +0.0047 [+0.0011, +0.0079]  p=0.002  7/30
+  ens3                              -0.0001 [-0.0031, +0.0027]  p=0.641  15/30
+  seed42_raw                        +0.0091 [+0.0034, +0.0145]  p=0.000  5/30
+  seeds1_delight                    +0.0074 [+0.0022, +0.0123]  p=0.000  3/30
+  seeds2_delight                    +0.0042 [+0.0017, +0.0066]  p=0.000  3/30
+
