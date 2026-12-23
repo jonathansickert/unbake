@@ -232,9 +232,10 @@ class Rebake:
         terms = {"rebake": loss}
         if self.albedo is not None:
             target = self.albedo[obs_idx]
-            stats["albedo_mae"] = (c - target).abs().mean().item()  # logged at every weight, also 0
+            valid = ~torch.isnan(target).any(-1)  # a few voxels may lack a target (see albedo_for)
+            stats["albedo_mae"] = (c[valid] - target[valid]).abs().mean().item()  # logged at every weight, also 0
             if self.albedo_weight > 0:
-                terms["albedo"] = F.huber_loss(c, target, delta=self.delta)
+                terms["albedo"] = F.huber_loss(c[valid], target[valid], delta=self.delta)
         if self.prior is not None and self.beta > 0:
             terms["l2d"], s2d = self.prior(pbr.feats[dec_idx], obs_idx, PBR_LAYOUT)
             stats.update(s2d)

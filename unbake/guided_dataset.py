@@ -201,8 +201,16 @@ def albedo_for(item, lighting, frame, obs):
     baked.save(path)
     target = G.voxel_observations(Glb(path), frame, res, visibility=False, **obs_kwargs)
     os.remove(path)
-    assert torch.equal(target["keys"], obs["keys"]), "2D base color and observations cover different voxels"
-    return target["colors"]
+    # GPU voxelization is not bit-deterministic: a few voxels near the normal-coherence threshold can differ
+    # between two runs on the same mesh. Align the target to the observations; voxels without a target are NaN
+    # and left out of the albedo term (Rebake).
+    tk, ok = target["keys"], obs["keys"]
+    idx = torch.searchsorted(tk, ok).clamp(max=len(tk) - 1)
+    hit = tk[idx] == ok
+    assert hit.float().mean() > 0.999, f"2D base color covers only {hit.float().mean():.4f} of the observed voxels"
+    colors = torch.full((len(ok), 3), float("nan"), device=ok.device)
+    colors[hit] = target["colors"][idx[hit]]
+    return colors
 
 
 # ---------------------------------------------------------------- 3. guided material stage
