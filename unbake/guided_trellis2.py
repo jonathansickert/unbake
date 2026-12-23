@@ -184,13 +184,17 @@ class Rebake:
     """Rebake loss of decoded voxels against the observations (lighting refit by least squares), plus
     beta * L2D of an optional 2D prior (unbake/prior2d.py)."""
 
-    def __init__(self, obs, resolution, huber_delta=0.05, ridge=1e-4, prior=None, beta=0.0, fixed_light=False):
+    def __init__(self, obs, resolution, huber_delta=0.05, ridge=1e-4, prior=None, beta=0.0, fixed_light=False,
+                 albedo=None, albedo_weight=0.0):
         """fixed_light: fit the lighting once (on the first guided step's base color) and keep it, instead of
         refitting it at every step, so the base color's overall scale and tint are no longer free."""
         self.keys, self.colors, self.transfer = obs["keys"], obs["colors"], obs["transfer"]
         self.resolution, self.delta, self.ridge = resolution, huber_delta, ridge
         self.prior, self.beta = prior, beta
         self.fixed_light = fixed_light
+        # albedo: 2D base color per observed voxel (linear, same order as obs["keys"]); albedo_weight: its share
+        # of the base color gradient in [0, 1] (0 = rebake only, 1 = 2D base color only)
+        self.albedo, self.albedo_weight = albedo, albedo_weight
         self.light = None
 
     def match(self, coords):
@@ -226,6 +230,11 @@ class Rebake:
         stats = {"matched": len(dec_idx) / max(len(pbr.feats), 1), "mae": (pred - o).abs().mean().item(),
                  "rebake": loss.item()}
         terms = {"rebake": loss}
+        if self.albedo is not None:
+            target = self.albedo[obs_idx]
+            stats["albedo_mae"] = (c - target).abs().mean().item()  # logged at every weight, also 0
+            if self.albedo_weight > 0:
+                terms["albedo"] = F.huber_loss(c, target, delta=self.delta)
         if self.prior is not None and self.beta > 0:
             terms["l2d"], s2d = self.prior(pbr.feats[dec_idx], obs_idx, PBR_LAYOUT)
             stats.update(s2d)
@@ -289,7 +298,7 @@ def guided_sample(pipeline, flow, decoder, cond, shape_slat, rebake, seed, guide
                 grads = [torch.autograd.grad(l * 1e4, f, retain_graph=n < len(terms) - 1)[0]
                          for n, l in enumerate(terms.values())]
             rms = lambda x: x.pow(2).mean().sqrt() + 1e-12
-            weights = {"rebake": 1.0, "l2d": rebake.beta}
+            weights = {"rebake": 1.0 - rebake.albedo_weight, "albedo": rebake.albedo_weight, "l2d": rebake.beta}
             g = sum(weights[name] * gk / rms(gk) for name, gk in zip(terms, grads))
             if not history or not torch.isfinite(g).all() or g.abs().max() == 0:
                 log("    grad RMS: " + ", ".join(f"{name} {rms(gk).item():.3e}" for name, gk in zip(terms, grads)))

@@ -43,7 +43,8 @@ from unbake.paths import DATA
 from unbake.predictions import PREDICTIONS, input_name
 from unbake.prior2d import CHANNELS, Prior2D, fuse, load_supermat_sv, supermat_sv_views
 from unbake.reference import PITCH_DEG, YAW_DEG, render_unlit
-from unbake.uv_bake import TrellisFrame, merge
+from unbake.evaluation.metrics import match_materials, material_maps
+from unbake.uv_bake import TrellisFrame, merge, to_gltf_images
 
 parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
 parser.add_argument("--data", default=DATA, help="dataset root")
@@ -54,6 +55,8 @@ parser.add_argument("--renoise", default=None, help="re-noising after guided ste
 parser.add_argument("--resolution", type=int, default=1024, choices=(512, 1024))
 parser.add_argument("--seed", type=int, default=42)
 parser.add_argument("--beta", type=float, default=1.0, help="share of the 2D prior's normalized gradient per step")
+parser.add_argument("--albedo-from", default=None, help="prediction folder (e.g. SuperMat) whose base color guides the sampling")
+parser.add_argument("--albedo-weight", type=float, default=0.0, help="share of the 2D base color in the guidance, 0 to 1")
 parser.add_argument("--views", type=int, default=16, help="SuperMat single-view renders per input")
 parser.add_argument("--guide-t", type=float, nargs=2, default=(0.0, 0.8))
 parser.add_argument("--iters", type=int, default=3)
@@ -86,6 +89,7 @@ parser.add_argument("--cond-dir", default="/tmp/unbake_conds",
 parser.add_argument("--output", default=None,
                     help=f"default: {PREDICTIONS}/guided_supermat_sv_b<beta>[_1024][_vis]_ss<s>[_face]")
 args = parser.parse_args()
+assert 0 <= args.albedo_weight <= 1 and (args.albedo_from or args.albedo_weight == 0), "--albedo-weight needs --albedo-from"
 res = args.resolution
 output_dir = args.output or (f"{PREDICTIONS}/guided_supermat_sv_b{args.beta:g}" + ("" if res == 512 else f"_{res}")
                               + (f"_vis_ss{args.supersample}" if args.visibility else f"_ss{args.supersample}")
@@ -184,6 +188,23 @@ def prior_for(item, lighting, obs):
     return prior, float((nviews >= 2).float().mean())
 
 
+@torch.no_grad()
+def albedo_for(item, lighting, frame, obs):
+    """Linear base color of the --albedo-from prediction per observed voxel, sampled exactly like the observations."""
+    baked = lighting.baked()
+    pred = Glb(os.path.join(args.albedo_from, input_name(item, lighting), "textured.glb"))
+    for m, mp in match_materials(baked, pred).items():  # the prediction may number its materials differently
+        img = baked.material_base_color_image(m)
+        size = baked.image(img).size if img is not None else (1024, 1024)
+        baked.set_pbr_textures(m, *to_gltf_images(material_maps(pred, mp, size)))
+    path = os.path.join(out_dir(item, lighting), "albedo_target.glb")
+    baked.save(path)
+    target = G.voxel_observations(Glb(path), frame, res, visibility=False, **obs_kwargs)
+    os.remove(path)
+    assert torch.equal(target["keys"], obs["keys"]), "2D base color and observations cover different voxels"
+    return target["colors"]
+
+
 # ---------------------------------------------------------------- 3. guided material stage
 print("[3/3] Guided material stage")
 flow = pipeline.models[f"tex_slat_flow_model_{res}"].cuda()
@@ -202,7 +223,9 @@ for n, (item, lightings) in enumerate(pending):
         obs = G.voxel_observations(glb, frame, res, visibility=bool(args.visibility), vis_dirs=args.vis_dirs,
                                    vis_res=args.vis_res, **obs_kwargs)
         prior, seen2 = prior_for(item, lighting, obs) if args.beta > 0 else (None, None)
-        guide = G.Rebake(obs, res, huber_delta=args.huber_delta, prior=prior, beta=args.beta, fixed_light=args.fixed_light)
+        guide = G.Rebake(obs, res, huber_delta=args.huber_delta, prior=prior, beta=args.beta, fixed_light=args.fixed_light,
+                         albedo=albedo_for(item, lighting, frame, obs) if args.albedo_from else None,
+                         albedo_weight=args.albedo_weight)
         cond = torch.load(cond_file(item, lighting))
         cond, neg = cond if isinstance(cond, tuple) else (cond, torch.zeros_like(cond))  # files of the older layout
         cond = {"cond": cond.cuda(), "neg_cond": neg.cuda()}
@@ -228,6 +251,7 @@ for n, (item, lightings) in enumerate(pending):
             pbr = decoder(slat) * 0.5 + 0.5
             _, final = guide(pbr)
         first_loss, n_obs = (history[0]["rebake"] if history else None), len(obs["keys"])
+        first_albedo = history[0].get("albedo_mae") if history else None
         del obs, prior, guide, history  # free the observations / prior before the UV bake (nvdiffrast OOM otherwise)
         gc.collect()
         torch.cuda.empty_cache()
@@ -239,7 +263,8 @@ for n, (item, lightings) in enumerate(pending):
                 "iters": args.iters, "lr": args.lr, "lr_schedule": args.lr_schedule, "fixed_light": args.fixed_light, "renoise": args.renoise, "huber_delta": args.huber_delta,
                 "lambda": {"roughness": args.lambda_roughness, "metallic": args.lambda_metallic},
                 "view_yaw": YAW_DEG, "view_pitch": PITCH_DEG,
-                "rebake_loss_first": first_loss, "final": final,
+                "rebake_loss_first": first_loss, "albedo_mae_first": first_albedo, "final": final,
+                "albedo_from": args.albedo_from, "albedo_weight": args.albedo_weight,
                 "prior_seen_2_views": None if seen2 is None else round(seen2, 4),
                 "cond_from": args.cond_from, "cfg": args.cfg, "cfg_interval": list(args.cfg_interval),
                 "cfg_rescale": args.cfg_rescale, "neg_baked": args.neg_baked, "guided": not args.no_guide, "observed_voxels": n_obs,
