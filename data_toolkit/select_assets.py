@@ -2,7 +2,7 @@
 Find Objaverse-XL objects with "real" PBR materials and add them to data_toolkit/selected_assets.json.
 
 Downloads candidates in random order to a temporary folder and keeps only those with
-  - a single PBR material (one texture set and UV layout),
+  - at most CHECKS.max_materials PBR materials (one texture set and UV layout each),
   - non-constant base color, roughness and metallic textures,
   - clean UVs: present, with no face outside [0, 1], degenerate or overlapping another face,
   - a license that allows commercial use and derivatives (no NC / ND).
@@ -28,7 +28,8 @@ LIST_PATH = 'data_toolkit/selected_assets.json'
 CHECKED_PATH = 'data_toolkit/checked_assets.json'
 ANNOTATIONS_DIR = 'objaverse_cache'  # Objaverse-XL annotation tables (meshes go to temporary folders)
 CHECKS = SimpleNamespace(
-    max_materials=1,       # maximum number of materials (texture sets)
+    max_materials=4,       # maximum number of materials; each is baked into its own 1024^2 texture, so
+                           # bake time and multiview memory grow with this
     min_std=0.02,          # minimum texture std for a channel to count as non-constant
     uv_resolution=512,     # resolution of the UV overlap rasterization
 )
