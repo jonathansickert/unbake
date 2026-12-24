@@ -3,13 +3,14 @@ Bake env-map lighting into PBR assets, producing "scanned-looking" assets with a
 
 For each asset and env map (randomly rotated), Cycles bakes the diffuse irradiance (direct + indirect
 light, cast shadows, ambient occlusion) into the asset's own UVs. The color texture becomes
-albedo * irradiance, exported as an unlit glTF material. Geometry and UVs are unchanged, so each
+albedo * irradiance + emission, exported as an unlit glTF material. Geometry and UVs are unchanged, so each
 output pairs with its PBR input.
 
 Run from the repo root:
-    /Applications/Blender.app/Contents/MacOS/Blender -b -P data_toolkit/bake_diffuse.py -- baked_env env_maps
+    /Applications/Blender.app/Contents/MacOS/Blender -b -P data_toolkit/bake_diffuse.py -- baked_env/objaverse env_maps
 
-Reads <root>/<sha256>/pbr.glb, writes <env>_rot<deg>.glb and meta.json (env map, rotation, exposure)
+Reads <root>/<sha256>/pbr.glb, writes <env>_rot<deg>.glb, its linear radiance before exposure as
+<env>_rot<deg>_radiance[_<material>].exr (half float, per material) and meta.json (env map, rotation, exposure)
 into the same folder. Assets that already have a meta.json are skipped.
 """
 import os
@@ -20,9 +21,10 @@ import math
 import random
 import numpy as np
 import bpy
+import OpenImageIO as oiio
 
 RESOLUTION = 1024   # baked texture size per material
-SAMPLES = 64        # irradiance samples per texel
+SAMPLES = 256       # irradiance samples per texel (no denoising for bakes: noise ~ 1/sqrt(SAMPLES))
 
 scene = bpy.context.scene
 
@@ -122,6 +124,11 @@ def irradiance(nt, bsdf, surface):  # noqa: same signature as emission_of's shad
     return mix.outputs[0]
 
 
+def original(nt, bsdf, surface):  # noqa: same signature as emission_of's shaders
+    """The material as is; an EMIT bake of it gives its emission (color * strength)."""
+    return surface
+
+
 def white(nt, bsdf, surface):  # noqa: same signature as emission_of's shaders
     em = nt.nodes.new('ShaderNodeEmission')
     em.inputs['Color'].default_value = (1, 1, 1, 1)
@@ -137,6 +144,23 @@ def masks(mats):
     covered = bake(mats, 'EMIT', white)
     scene.render.bake.margin = margin
     return {m: covered[m][..., 0] > 0.5 for m in mats}, {m: filled[m][..., 0] > 0.5 for m in mats}
+
+
+def exposure_for(radiance):
+    """Scale mapping the 99.9th percentile of the covered texels' values to 0.8: headroom, almost nothing clips."""
+    return 0.8 / max(float(np.percentile(radiance, 99.9)), 1e-6)
+
+
+def write_radiance(colors, path_stem):
+    """Linear radiance {mat: (H, W, 3)} as half-float EXRs, one per material (suffix only if several)."""
+    for m, rgb in colors.items():
+        path = path_stem + ('' if len(colors) == 1 else '_' + bpy.path.clean_name(m.name)) + '.exr'
+        spec = oiio.ImageSpec(rgb.shape[1], rgb.shape[0], 3, 'half')
+        spec.attribute('compression', 'zip')
+        out = oiio.ImageOutput.create(path)
+        out.open(path, spec)
+        out.write_image(np.ascontiguousarray(rgb[::-1], dtype=np.float32))   # Blender rows are bottom-up
+        out.close()
 
 
 def to_srgb(x):
@@ -157,7 +181,9 @@ def export_unlit(meshes, mats, textures, path):
         tex.image = textures[mat]
         out = nt.nodes.new('ShaderNodeOutputMaterial')
         if tex.image.alpha_mode != 'NONE':
-            u.blend_method = 'BLEND'
+            # keep alpha cutouts (glTF MASK, imported as CLIP) as cutouts
+            u.blend_method = 'CLIP' if mat.blend_method == 'CLIP' else 'BLEND'
+            u.alpha_threshold = mat.alpha_threshold
             mix = nt.nodes.new('ShaderNodeMixShader')
             nt.links.new(tex.outputs['Alpha'], mix.inputs['Fac'])
             nt.links.new(nt.nodes.new('ShaderNodeBsdfTransparent').outputs[0], mix.inputs[1])
@@ -221,6 +247,7 @@ def process(asset, env_maps, out_dir):
     scene.cycles.samples = 1
     albedo = bake(mats, 'EMIT', emission_of('Base Color'))
     alpha = bake(mats, 'EMIT', emission_of('Alpha'))
+    emission = bake(mats, 'EMIT', original)
     covered, _ = masks(mats)
     scene.cycles.samples = SAMPLES
     scene.render.bake.use_pass_direct = scene.render.bake.use_pass_indirect = True
@@ -234,10 +261,10 @@ def process(asset, env_maps, out_dir):
         name = f'{os.path.splitext(os.path.basename(env))[0]}_rot{int(rotation):03d}'
         set_env_map(env, rotation)
         irr = bake(mats, 'DIFFUSE', irradiance)
-        color = {m: albedo[m][..., :3] * irr[m][..., :3] for m in mats}
-        # One exposure per bake so the 8-bit texture doesn't clip: 99.5th percentile of baked texels -> 1
-        baked = np.concatenate([color[m][covered[m]].ravel() for m in mats])
-        exposure = 1.0 / max(float(np.percentile(baked, 99.5)), 1e-6)
+        color = {m: albedo[m][..., :3] * irr[m][..., :3] + emission[m][..., :3] for m in mats}
+        # One exposure per bake so the 8-bit texture doesn't clip
+        exposure = exposure_for(np.concatenate([color[m][covered[m]].ravel() for m in mats]))
+        write_radiance(color, os.path.join(out_dir, f'{name}_radiance'))
 
         textures = make_textures(color, covered, alpha, exposure)
         export_unlit(meshes, mats, textures, os.path.join(out_dir, f'{name}.glb'))

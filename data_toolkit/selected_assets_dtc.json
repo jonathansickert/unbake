@@ -1,0 +1,272 @@
+[
+ {
+  "name": "Hammer_B000FK3VZ6_Wood",
+  "license": "CC BY-SA",
+  "num_faces": 249547,
+  "num_materials": 1,
+  "albedo_std": 0.33429837226867676,
+  "roughness_std": 0.2797323167324066,
+  "metallic_std": 0.3135470449924469
+ },
+ {
+  "name": "Can_Toy_B0B4JQS364_Beefaroni",
+  "license": "CC BY-SA",
+  "num_faces": 249420,
+  "num_materials": 1,
+  "albedo_std": 0.29556822776794434,
+  "roughness_std": 0.14188535511493683,
+  "metallic_std": 0.3140570819377899
+ },
+ {
+  "name": "Hammer_B00018ADXA_Wood",
+  "license": "CC BY-SA",
+  "num_faces": 249021,
+  "num_materials": 1,
+  "albedo_std": 0.1159152239561081,
+  "roughness_std": 0.06531116366386414,
+  "metallic_std": 0.30048057436943054
+ },
+ {
+  "name": "Hammer_B07QXMMJY1_BlackBlue",
+  "license": "CC BY-SA",
+  "num_faces": 249557,
+  "num_materials": 1,
+  "albedo_std": 0.23680372536182404,
+  "roughness_std": 0.2890782654285431,
+  "metallic_std": 0.4598081409931183
+ },
+ {
+  "name": "TeaPot_B0BTH8SWHB_BlueWaves_TU",
+  "license": "CC BY-SA",
+  "num_faces": 249607,
+  "num_materials": 1,
+  "albedo_std": 0.22386807203292847,
+  "roughness_std": 0.08286070078611374,
+  "metallic_std": 0.19488278031349182
+ },
+ {
+  "name": "Dino_B07SHQ9Y7B_YellowWithGreenBack_1",
+  "license": "CC BY-SA",
+  "num_faces": 127262,
+  "num_materials": 1,
+  "albedo_std": 0.4067520499229431,
+  "roughness_std": 0.3110239803791046,
+  "metallic_std": 0.038206763565540314
+ },
+ {
+  "name": "Speaker_B0CXT42993_BlackPower",
+  "license": "CC BY-SA",
+  "num_faces": 791472,
+  "num_materials": 1,
+  "albedo_std": 0.02425931580364704,
+  "roughness_std": 0.08320987969636917,
+  "metallic_std": 0.1531895101070404
+ },
+ {
+  "name": "Spoon_B09JLHYBD8_BluePurple",
+  "license": "CC BY-SA",
+  "num_faces": 82950,
+  "num_materials": 1,
+  "albedo_std": 0.19358858466148376,
+  "roughness_std": 0.13435469567775726,
+  "metallic_std": 0.44076377153396606
+ },
+ {
+  "name": "Shaver_B004Q3PUJI_PinkWhite",
+  "license": "CC BY-SA",
+  "num_faces": 249708,
+  "num_materials": 1,
+  "albedo_std": 0.3565862774848938,
+  "roughness_std": 0.25295859575271606,
+  "metallic_std": 0.14040738344192505
+ },
+ {
+  "name": "Knife_B0CHSG2M7H_Yellow",
+  "license": "CC BY-SA",
+  "num_faces": 249119,
+  "num_materials": 1,
+  "albedo_std": 0.07719279825687408,
+  "roughness_std": 0.08568667620420456,
+  "metallic_std": 0.33817678689956665
+ },
+ {
+  "name": "Hammer_1954889_Blue",
+  "license": "CC BY-SA",
+  "num_faces": 249555,
+  "num_materials": 1,
+  "albedo_std": 0.3103589415550232,
+  "roughness_std": 0.19218508899211884,
+  "metallic_std": 0.42148327827453613
+ },
+ {
+  "name": "Spoon_B0013NB70A_Blue",
+  "license": "CC BY-SA",
+  "num_faces": 57344,
+  "num_materials": 1,
+  "albedo_std": 0.12999582290649414,
+  "roughness_std": 0.046564072370529175,
+  "metallic_std": 0.2826524078845978
+ },
+ {
+  "name": "Kitchen_I1_20373206_SmallBlackCanister_1",
+  "license": "CC BY-SA",
+  "num_faces": 249678,
+  "num_materials": 1,
+  "albedo_std": 0.1661834418773651,
+  "roughness_std": 0.12079747021198273,
+  "metallic_std": 0.2937287390232086
+ },
+ {
+  "name": "TeaPot_B08HSDV7SC_GreenGoldLeaves",
+  "license": "CC BY-SA",
+  "num_faces": 249670,
+  "num_materials": 1,
+  "albedo_std": 0.15877768397331238,
+  "roughness_std": 0.3059729337692261,
+  "metallic_std": 0.1661071479320526
+ },
+ {
+  "name": "TeaPot_B0BZ3CYTK6_PinkLines_TU",
+  "license": "CC BY-SA",
+  "num_faces": 249653,
+  "num_materials": 1,
+  "albedo_std": 0.2810733914375305,
+  "roughness_std": 0.05508815124630928,
+  "metallic_std": 0.3309997618198395
+ },
+ {
+  "name": "Airplane_B09Y84Z1NB_OrangeWhiteBlue",
+  "license": "CC BY-SA",
+  "num_faces": 249132,
+  "num_materials": 1,
+  "albedo_std": 0.2922521233558655,
+  "roughness_std": 0.07278601825237274,
+  "metallic_std": 0.44711557030677795
+ },
+ {
+  "name": "Airplane_B0B2CNHW9M_Blue",
+  "license": "CC BY-SA",
+  "num_faces": 249329,
+  "num_materials": 1,
+  "albedo_std": 0.28173351287841797,
+  "roughness_std": 0.2205313742160797,
+  "metallic_std": 0.10971533507108688
+ },
+ {
+  "name": "Candle_B07HHXZ2G3_GreenCabbage2",
+  "license": "CC BY-SA",
+  "num_faces": 61844,
+  "num_materials": 1,
+  "albedo_std": 0.16561101377010345,
+  "roughness_std": 0.13193495571613312,
+  "metallic_std": 0.06272246688604355
+ },
+ {
+  "name": "Speaker_B07X3KFV3F_RedBlackControl",
+  "license": "CC BY-SA",
+  "num_faces": 807405,
+  "num_materials": 1,
+  "albedo_std": 0.04381800815463066,
+  "roughness_std": 0.12650640308856964,
+  "metallic_std": 0.077523373067379
+ },
+ {
+  "name": "Knife_B0CHSG2M7H_Blue",
+  "license": "CC BY-SA",
+  "num_faces": 249087,
+  "num_materials": 1,
+  "albedo_std": 0.02509910613298416,
+  "roughness_std": 0.030908731743693352,
+  "metallic_std": 0.33393383026123047
+ },
+ {
+  "name": "Marker_B000J09C06_Black_1_TU",
+  "license": "CC BY-SA",
+  "num_faces": 199970,
+  "num_materials": 1,
+  "albedo_std": 0.27985063195228577,
+  "roughness_std": 0.03425994887948036,
+  "metallic_std": 0.12699930369853973
+ },
+ {
+  "name": "Spoon_B09JLHYBD8_Blue",
+  "license": "CC BY-SA",
+  "num_faces": 599996,
+  "num_materials": 1,
+  "albedo_std": 0.20711331069469452,
+  "roughness_std": 0.149666890501976,
+  "metallic_std": 0.4420742988586426
+ },
+ {
+  "name": "Shaver_B0B6B9BW1Q_White",
+  "license": "CC BY-SA",
+  "num_faces": 249177,
+  "num_materials": 1,
+  "albedo_std": 0.1561669260263443,
+  "roughness_std": 0.1458214670419693,
+  "metallic_std": 0.3748511075973511
+ },
+ {
+  "name": "Can_Toy_B01I0E4PXA_Carrots",
+  "license": "CC BY-SA",
+  "num_faces": 249505,
+  "num_materials": 1,
+  "albedo_std": 0.2913406789302826,
+  "roughness_std": 0.15499459207057953,
+  "metallic_std": 0.3002168536186218
+ },
+ {
+  "name": "Hammer_B0CMGH37WM_GreenBlack",
+  "license": "CC BY-SA",
+  "num_faces": 249431,
+  "num_materials": 1,
+  "albedo_std": 0.1435161530971527,
+  "roughness_std": 0.25133460760116577,
+  "metallic_std": 0.4283422827720642
+ },
+ {
+  "name": "Key_B0C58S63T6_BlackRemote",
+  "license": "CC BY-SA",
+  "num_faces": 200000,
+  "num_materials": 1,
+  "albedo_std": 0.15689067542552948,
+  "roughness_std": 0.10326657444238663,
+  "metallic_std": 0.35720890760421753
+ },
+ {
+  "name": "Can_Toy_B01I0E4PXA_Cherries_1",
+  "license": "CC BY-SA",
+  "num_faces": 249518,
+  "num_materials": 1,
+  "albedo_std": 0.2650255560874939,
+  "roughness_std": 0.1661069393157959,
+  "metallic_std": 0.35337209701538086
+ },
+ {
+  "name": "Speaker_B07X3KFV3F_RedBlack",
+  "license": "CC BY-SA",
+  "num_faces": 762166,
+  "num_materials": 1,
+  "albedo_std": 0.05484207719564438,
+  "roughness_std": 0.11813199520111084,
+  "metallic_std": 0.061329975724220276
+ },
+ {
+  "name": "Shaver_B0CRDZ7HD3_OceanBlue",
+  "license": "CC BY-SA",
+  "num_faces": 249372,
+  "num_materials": 1,
+  "albedo_std": 0.10721755772829056,
+  "roughness_std": 0.0918021947145462,
+  "metallic_std": 0.2223902940750122
+ },
+ {
+  "name": "Speaker_B00KSLX5QM_Black",
+  "license": "CC BY-SA",
+  "num_faces": 249589,
+  "num_materials": 1,
+  "albedo_std": 0.03934263437986374,
+  "roughness_std": 0.09291916340589523,
+  "metallic_std": 0.15466339886188507
+ }
+]
