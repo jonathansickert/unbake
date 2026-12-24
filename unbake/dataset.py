@@ -19,7 +19,7 @@ import json
 import os
 from dataclasses import dataclass
 
-from .gltf_io import Glb
+from .gltf import Glb
 
 
 @dataclass(frozen=True)

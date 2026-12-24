@@ -1,6 +1,6 @@
 """
-Output stage: bake per-voxel PBR materials into a mesh's original UV layout by sampling
-the voxel grid at the 3D surface point of every texel.
+TRELLIS.2 space and UV layouts: the transform into TRELLIS.2 space, UV rasterization, the bake of per-voxel PBR
+materials into a mesh's original UV layout, and per-texel surface weights.
 """
 import cv2
 import flex_gemm
@@ -9,7 +9,7 @@ import nvdiffrast.torch as dr
 import torch
 from PIL import Image
 
-from .gltf_io import Primitive
+from .gltf import Primitive
 
 # Channel layout of the decoded TRELLIS.2 texture voxels
 PBR_LAYOUT = {"base_color": slice(0, 3), "metallic": slice(3, 4), "roughness": slice(4, 5), "alpha": slice(5, 6)}
@@ -25,6 +25,11 @@ class TrellisFrame:
         lo, hi = positions.min(0), positions.max(0)
         self.center = (lo + hi) / 2
         self.scale = 0.99999 / (hi - lo).max()
+
+    @classmethod
+    def of(cls, glb) -> "TrellisFrame":
+        """The frame of a whole asset (all its primitives)."""
+        return cls(np.concatenate([p.positions for p in glb.world_primitives()]))
 
     def __call__(self, positions: np.ndarray) -> np.ndarray:
         return to_trellis(positions, self.center, self.scale)
@@ -68,7 +73,7 @@ def bake_voxels_to_uv(
     assert uvs is not None, "every primitive needs TEXCOORD_0 to bake into its UV layout"
     width, height = texture_size
     device = "cuda"
-    rast, faces_t = _rasterize_uv(uvs, faces, texture_size)
+    rast, faces_t = rasterize_uv(uvs, faces, texture_size)
     mask = rast[0, ..., 3] > 0
     pos_t = torch.from_numpy(positions).to(device)
     texel_pos = dr.interpolate(pos_t[None], rast, faces_t)[0][0]  # (H, W, 3) surface point per texel
@@ -104,7 +109,7 @@ def bake_voxels_to_uv(
     }
 
 
-def _rasterize_uv(uvs: np.ndarray, faces: np.ndarray, texture_size: tuple[int, int]):
+def rasterize_uv(uvs: np.ndarray, faces: np.ndarray, texture_size: tuple[int, int]):
     """
     Rasterize triangles in UV space. glTF UV (0,0) is the top-left texel, which nvdiffrast's
     row 0 (clip y = -1) also maps to, so the result needs no flip.
@@ -118,6 +123,21 @@ def _rasterize_uv(uvs: np.ndarray, faces: np.ndarray, texture_size: tuple[int, i
 
 
 @torch.no_grad()
+@torch.no_grad()
+def texels(prims: list[Primitive], frame: TrellisFrame, texture_size: tuple[int, int]):
+    """Covered texels of a material's primitives at its texture size: mask (H, W) on the GPU, surface point and
+    face normal (N, 3) in TRELLIS space, in mask order."""
+    positions, uvs, faces = merge(prims, frame)
+    rast, faces_t = rasterize_uv(uvs, faces, texture_size)
+    tri = rast[0, ..., 3].long() - 1
+    mask = tri >= 0
+    pos_t = torch.from_numpy(positions).cuda()
+    p0, p1, p2 = (pos_t[faces_t[:, k].long()] for k in range(3))
+    face_n = torch.nn.functional.normalize(torch.cross(p1 - p0, p2 - p0, dim=-1), dim=-1)
+    pos = dr.interpolate(pos_t[None], rast, faces_t)[0][0][mask]
+    return mask, pos, face_n[tri[mask]]
+
+
 def uv_surface_weights(prims: list[Primitive], texture_size: tuple[int, int]) -> np.ndarray:
     """
     (H, W) float: surface area each texel represents (0 outside the UV islands).
@@ -131,7 +151,7 @@ def uv_surface_weights(prims: list[Primitive], texture_size: tuple[int, int]) ->
         faces.append(p.faces + offset)
         offset += len(p.uvs)
     uvs, faces, positions = np.concatenate(uvs), np.concatenate(faces), np.concatenate(positions)
-    rast, _ = _rasterize_uv(uvs, faces, texture_size)
+    rast, _ = rasterize_uv(uvs, faces, texture_size)
     tri = rast[0, ..., 3].long().cpu().numpy() - 1  # -1 = no triangle
 
     p0, p1, p2 = positions[faces[:, 0]], positions[faces[:, 1]], positions[faces[:, 2]]

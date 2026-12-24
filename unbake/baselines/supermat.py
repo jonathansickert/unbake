@@ -13,7 +13,7 @@ roughness/metallic) with the UV position map and mask.
 
 Runs in an env with SuperMat's requirements (diffusers) on top of the trellis2 packages.
 Runs in three passes over all assets so that only one network is loaded at a time.
-Output format as unguided_trellis2.py, plus tex<k>_*_proj.png (before UV refinement).
+Writes the prediction layout of unbake/predictions.py, plus tex<k>_*_proj.png (before UV refinement).
 """
 import argparse
 import json
@@ -23,78 +23,16 @@ import time
 import traceback
 from pathlib import Path
 
-
 import numpy as np
 import torch
 import torch.nn.functional as F
 import nvdiffrast.torch as dr
 from PIL import Image
 
-from unbake.baselines.common import dilate, export_textured_glb, load_parts, normalization, normalize, pbr_material, to_u8
+from unbake.baselines.common import dilate, export_textured_glb, pbr_material, to_u8
 from unbake.paths import DATA
 from unbake.predictions import PREDICTIONS
-
-# camera positions / up vectors of SuperMat's 6-view example (Z up, Blender camera convention)
-VIEWS = [((0, -1, 0), (0, 0, 1)), ((1, 0, 0), (0, 0, 1)), ((0, 1, 0), (0, 0, 1)),
-         ((-1, 0, 0), (0, 0, 1)), ((0, 0, 1), (0, -1, 0)), ((0, 0, -1), (0, 1, 0))]
-EXTENT = 0.9  # object size in the orthographic frame [-0.5, 0.5] (as in the example renders)
-
-
-def c2w_matrix(pos, up):
-    z = np.asarray(pos, np.float64)
-    z /= np.linalg.norm(z)
-    x = np.cross(up, z)
-    x /= np.linalg.norm(x)
-    y = np.cross(z, x)
-    m = np.eye(4)
-    m[:3, 0], m[:3, 1], m[:3, 2], m[:3, 3] = x, y, z, pos
-    return m
-
-
-def to_view(points, c2w):
-    """Camera-space x, y and depth (distance in front of the camera)."""
-    w2c = torch.tensor(np.linalg.inv(c2w), dtype=torch.float32, device=points.device)
-    pc = points @ w2c[:3, :3].T + w2c[:3, 3]
-    return pc[:, 0], pc[:, 1], -pc[:, 2]
-
-
-@torch.no_grad()
-def render_views(parts_view, size, views=VIEWS):
-    """RGBA renders of the baked texture and camera-space depth maps for the given (position, up) views
-    (default: SuperMat's 6 views)."""
-    verts, faces, uvs, face_part, off = [], [], [], [], 0
-    for k, p in enumerate(parts_view):
-        verts.append(p["v"]); uvs.append(p["uv"]); faces.append(p["f"] + off)
-        face_part.append(np.full(len(p["f"]), k)); off += len(p["v"])
-    v = torch.tensor(np.concatenate(verts), device="cuda")
-    f = torch.tensor(np.concatenate(faces), dtype=torch.int32, device="cuda")
-    uv = torch.tensor(np.concatenate(uvs), device="cuda")
-    face_part = torch.tensor(np.concatenate(face_part), device="cuda")
-    ctx = dr.RasterizeCudaContext()
-    images, depths = [], []
-    for pos, up in views:
-        c2w = c2w_matrix(pos, up)
-        x, y, d = to_view(v, c2w)
-        clip = torch.stack([x / 0.5, y / 0.5, d - 1.0, torch.ones_like(d)], -1)[None]
-        rast, _ = dr.rasterize(ctx, clip, f, (size, size))
-        tri = rast[0, ..., 3].long() - 1
-        uv_px = dr.interpolate(uv[None], rast, f)[0][0]
-        depth = dr.interpolate(d[None, :, None].contiguous(), rast, f)[0][0, ..., 0]
-        rgb = torch.zeros(size, size, 3, device="cuda")
-        for k, p in enumerate(parts_view):
-            m = (tri >= 0) & (face_part[tri.clamp(min=0)] == k)
-            if not m.any():
-                continue
-            tex = torch.tensor(p["texture"], device="cuda").permute(2, 0, 1)[None]
-            uv_m = uv_px[m] % 1
-            grid = torch.stack([uv_m[:, 0] * 2 - 1, (1 - uv_m[:, 1]) * 2 - 1], -1)[None, None]
-            rgb[m] = F.grid_sample(tex, grid, mode="bilinear", align_corners=False)[0, :, 0].T
-        alpha = (tri >= 0).float()
-        depth = torch.where(tri >= 0, depth, torch.full_like(depth, 1e9))
-        images.append(torch.cat([rgb, alpha[..., None]], -1).flip(0))  # GL rows are bottom-up
-        depths.append(depth.flip(0))
-    return images, depths
-
+from unbake.views import EXTENT, VIEWS, c2w_matrix, load_parts, normalization, normalize, render_ortho, to_view
 
 @torch.no_grad()
 def texel_samples(uv, faces, verts, normals, h, w):
@@ -198,7 +136,7 @@ def stage_project(sm, path, out_dir, args):
                    "n": rot(np.asarray(p["mesh"].vertex_normals)), "v_unit": v})
     case = out_dir / "supermat_views"
     case.mkdir(exist_ok=True)
-    images, depths = render_views(pv, args.render_size)
+    images, depths = render_ortho(pv, args.render_size)
     for k, im in enumerate(images):
         Image.fromarray(to_u8(im.cpu().numpy()), "RGBA").save(case / f"color_{k:04d}.png")
     (case / "meta.json").write_text(json.dumps({"locations": [
@@ -330,7 +268,7 @@ def main():
         (out_dir / "error.txt").unlink(missing_ok=True)
         todo.append((name, path, out_dir))
 
-    t0, ok = time.time(), []
+    t0 = time.time()
     stages = [("project", "mv")] + ([] if args.no_refine else [("bc", "bc"), ("rm", "rm")])
     for stage, net in stages:
         for i, (name, path, out_dir) in enumerate(todo):

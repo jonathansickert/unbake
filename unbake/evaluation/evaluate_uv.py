@@ -18,7 +18,7 @@ import time
 
 from unbake.evaluation.metrics import uv_metrics
 from unbake.evaluation.summary import add_eval_args, evaluation_inputs, report_all
-from unbake.gltf_io import Glb
+from unbake.gltf import Glb
 from unbake.predictions import INPUT_AS_ALBEDO_CONSTANTS
 
 parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])

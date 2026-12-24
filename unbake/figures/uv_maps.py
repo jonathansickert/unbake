@@ -1,31 +1,26 @@
 """
-UV-map figure for the paper: the material maps of one asset side by side, as evaluated by
-evaluate_uv.py. Rows: base color, roughness, metallic. Columns: the input (its baked texture) |
-ground truth | every method. All maps are shown in the ground truth's UV layout (predictions share
-it; unbake.evaluation.metrics.match_materials checks this). Roughness and metallic are grayscale
-(black = 0, white = 1); texels outside the UV islands are pale blue, so they are not confused with 1.
+UV-map figure: the material maps of one asset side by side, as evaluated by evaluate_uv.py. Rows: base color,
+roughness, metallic. Columns: the input (its baked texture) | ground truth | every method. All maps are shown in the
+ground truth's UV layout (predictions share it; unbake.materials.match_materials checks this). Roughness and
+metallic are grayscale (black = 0, white = 1); texels outside the UV islands are pale blue, so they are not confused
+with 1. Uses the item's material that covers the largest surface area.
 
-    python -m unbake.evaluation.uv_figure                         # output/uv_figure.pdf + .png
-    python -m unbake.evaluation.uv_figure --item 796f --lighting 2
+    python -m unbake.figures.uv_maps --set objaverse=data/objaverse,output/predictions --input objaverse:85e39950 \
+        --out docs/figures/uv_maps.pdf
 
-Uses the item's material that covers the largest surface area, and as the input its first lighting
-condition for which every method has a prediction (as figure.py; --lighting N forces the N-th one).
+Inputs and sets: see unbake/figures/common.py.
 """
 import argparse
-import os
 
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-from unbake.evaluation.figure import COLUMN_TITLES
-from unbake.evaluation.metrics import match_materials, material_maps
-from unbake.evaluation.summary import add_eval_args, evaluation_inputs
-from unbake.gltf_io import Glb
-from unbake.paths import OUTPUT
-from unbake.predictions import first_complete_lighting
-from unbake.uv_bake import uv_surface_weights
+from unbake.figures.common import add_set_args, find_input, parse_sets, save, style, column_title
+from unbake.gltf import Glb
+from unbake.materials import match_materials, material_maps, texture_size
+from unbake.uv import uv_surface_weights
 
 ROWS = [("base_color", "Base color"), ("roughness", "Roughness"), ("metallic", "Metallic")]
 BACKGROUND = np.array([0.72, 0.83, 0.97])  # outside the UV islands: pale blue, outside the grayscale range
@@ -33,27 +28,20 @@ BACKGROUND = np.array([0.72, 0.83, 0.97])  # outside the UV islands: pale blue, 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    add_eval_args(ap)
-    ap.add_argument("--item", default="85e39950", help="item id (or unique prefix)")
-    ap.add_argument("--lighting", type=int, default=None,
-                    help="index of the lighting condition (input) per item; default: the first one every method has")
+    add_set_args(ap)
+    ap.add_argument("--input", required=True, help="<set>:<item prefix>[:<lighting index>]")
     ap.add_argument("--width", type=float, default=5.5, help="figure width in inches (text width of the paper)")
-    ap.add_argument("--out", default=os.path.join(OUTPUT, "uv_figure.pdf"), help="also written as .png next to it")
+    ap.add_argument("--out", default="docs/figures/uv_maps.pdf", help="also written as .png next to it")
     args = ap.parse_args()
 
-    dataset, _, methods = evaluation_inputs(args)
-    hits = [i for i in dataset.ids if i.startswith(args.item)]
-    assert len(hits) == 1, f"--item {args.item}: matches {len(hits)} items"
-    item = dataset[hits[0]]
-    lighting = item.lightings[args.lighting] if args.lighting is not None else first_complete_lighting(item, methods)
-    gt = item.ground_truth()
+    inp = find_input(parse_sets(args), args.input)
+    gt = inp.item.ground_truth()
 
     # the ground-truth material covering the largest surface area, at its texture size
     prims = gt.world_primitives()
     candidates = []
     for material in sorted({p.material for p in prims if p.material is not None}):
-        img = gt.material_base_color_image(material)
-        size = gt.image(img).size if img is not None else (1024, 1024)
+        size = texture_size(gt, material)
         weights = uv_surface_weights([p for p in prims if p.material == material], size)
         candidates.append((weights.sum(), material, size, weights > 0))
     _, material, size, mask = max(candidates, key=lambda c: c[0])
@@ -63,15 +51,14 @@ def main():
     def maps_of(glb, constants=None):
         return material_maps(glb, match_materials(gt, glb)[material], size, constants)
 
-    baked = lighting.baked()
+    baked = inp.lighting.baked()
     columns = [("Input\n(baked)", {"base_color": maps_of(baked)["base_color"]}), ("Ground\ntruth", maps_of(gt))]
-    for name, locate in methods.items():
-        path, constants = locate(item, lighting)
-        if os.path.isfile(path):
-            columns.append((COLUMN_TITLES.get(name, name), maps_of(Glb(path), constants)))
+    for method in args.methods:
+        path, constants = inp.prediction(method)
+        columns.append((column_title(method), maps_of(Glb(path), constants)))
 
     n_cols = len(columns)
-    plt.rcParams.update({"font.family": "serif", "mathtext.fontset": "dejavuserif", "font.size": 8})
+    style()
     tile = (args.width - 0.35) / n_cols  # room for the row labels
     fig = plt.figure(figsize=(args.width, tile * len(ROWS) * crop_aspect(crop) + 0.35))
     grid = fig.add_gridspec(len(ROWS), n_cols, wspace=0.04, hspace=0.04)
@@ -97,11 +84,8 @@ def main():
             for s in ("left", "right", "top", "bottom"):
                 ax.spines[s].set_visible(True), ax.spines[s].set_linewidth(0.4), ax.spines[s].set_color("0.75")
 
-    os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
-    fig.savefig(args.out, dpi=600, bbox_inches="tight", pad_inches=0.02)  # images resampled to 600 dpi, anti-aliased
-    png = os.path.splitext(args.out)[0] + ".png"
-    fig.savefig(png, dpi=600, bbox_inches="tight", pad_inches=0.02)
-    print(f"{item.id[:8]} ({lighting.name}), material {material} at {size[0]}x{size[1]}, "
+    png = save(fig, args.out)
+    print(f"{inp.key}, material {material} at {size[0]}x{size[1]}, "
           f"{n_cols - 2} methods -> {args.out}, {png}")
 
 

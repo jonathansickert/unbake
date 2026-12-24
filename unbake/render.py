@@ -1,7 +1,11 @@
 """
-Rendering for the relighting evaluation: assets rendered with the TRELLIS.2 PBR renderer under
-HDR environment lighting, with base color / roughness / metallic only (no normal, emissive or
-occlusion maps), so differences come from the estimated channels alone.
+Rendering with the TRELLIS.2 PBR renderer, with base color / roughness / metallic only (no normal, emissive or
+occlusion maps), so differences come from the estimated channels alone:
+
+  * relighting under HDR environment maps from held-out views (the relighting evaluation and the figures),
+  * the unlit render of a baked asset, the conditioning image of TRELLIS.2 (its baked texture exactly as a viewer
+    shows it: the only image a user with just the baked mesh has),
+  * the unshaded material channels (figures).
 """
 import glob
 import os
@@ -9,15 +13,16 @@ import os
 import numpy as np
 import OpenEXR
 import torch
+from PIL import Image
 
 from trellis2.renderers import EnvMap, PbrMeshRenderer
 from trellis2.representations.mesh import MeshWithPbrMaterial, PbrMaterial, Texture
 from trellis2.utils.render_utils import yaw_pitch_r_fov_to_extrinsics_intrinsics
 
-from ..gltf_io import Glb
-from ..uv_bake import TrellisFrame
-from ..paths import ENV_MAPS
-from .metrics import material_maps
+from .gltf import Glb
+from .materials import material_maps, texture_size
+from .paths import ENV_MAPS
+from .uv import TrellisFrame
 
 # Relighting setup of the evaluation
 EVAL_ENV_MAPS = sorted(glob.glob(os.path.join(ENV_MAPS, "eval", "*.exr")))  # none of them is used to create the dataset
@@ -26,6 +31,11 @@ EVAL_ENV_MAPS = sorted(glob.glob(os.path.join(ENV_MAPS, "eval", "*.exr")))  # no
 ENV_MAP_MEAN_LUMINANCE = 1.0
 NUM_VIEWS = 8
 RESOLUTION = 512
+# Conditioning view: three-quarter view from above, similar to the dataset renderings. TRELLIS.2 crops the
+# conditioning image to the object, so only the direction matters, not the distance.
+COND_YAW_DEG = 45.0
+COND_PITCH_DEG = 25.0
+
 
 def _smooth_normals(prim, frame: TrellisFrame) -> np.ndarray:
     """Per-vertex normals in TRELLIS space: the primitive's glTF NORMAL attribute (as the bakes were shaded), or
@@ -49,8 +59,7 @@ def render_mesh(glb: Glb, frame: TrellisFrame, constants: dict[str, float] | Non
     prims = glb.world_primitives()
     materials = []
     for mi in range(len(glb.json.get("materials", []))):
-        img = glb.material_base_color_image(mi)
-        size = glb.image(img).size if img is not None else (1024, 1024)
+        size = texture_size(glb, mi)
         maps = material_maps(glb, mi, size, constants)
         to_tex = lambda a: Texture(torch.from_numpy(np.ascontiguousarray(a)).float().reshape(size[1], size[0], -1).to(device))
         materials.append(PbrMaterial(
@@ -109,7 +118,7 @@ def held_out_cameras(num_views: int = 8, radius: float = 2.0, fov: float = 40.0)
 
 
 @torch.no_grad()
-def render_views(mesh, envmaps: dict[str, EnvMap], cameras, resolution=512, ssaa=2, seed=0):
+def render_relit(mesh, envmaps: dict[str, EnvMap], cameras, resolution=512, ssaa=2, seed=0):
     """
     Returns {env name: (N, 3, H, W) tone-mapped renders in [0, 1]}, and (N, H, W) object masks.
     The renderer's SSAO draws random samples; they are seeded per view, so renders are
@@ -126,3 +135,39 @@ def render_views(mesh, envmaps: dict[str, EnvMap], cameras, resolution=512, ssaa
             out[k].append(res[f"shaded_{k}"])
         masks.append(res["mask"])
     return {k: torch.stack(v) for k, v in out.items()}, torch.stack(masks)
+
+
+def held_out_camera(view: int, num_views: int = NUM_VIEWS):
+    """One view of held_out_cameras as a (extrinsics, intrinsics) pair of one-element lists, and its yaw / pitch
+    in degrees (for the unlit render from the same direction)."""
+    extr, intr = held_out_cameras(num_views)
+    return ([extr[view]], [intr[view]]), ((view + 0.5) * 360 / num_views, 15 if view % 2 == 0 else 35)
+
+
+def _unused_light():
+    return EnvMap(torch.ones(64, 128, 3, device="cuda"))  # required by the renderer; unshaded channels ignore it
+
+
+@torch.no_grad()
+def render_unlit(glb: Glb, frame: TrellisFrame, yaw_deg: float = COND_YAW_DEG, pitch_deg: float = COND_PITCH_DEG,
+                 resolution: int = 1024, ssaa: int = 2) -> Image.Image:
+    """RGBA image of the asset's base color texture without any shading (alpha = coverage)."""
+    extr, intr = yaw_pitch_r_fov_to_extrinsics_intrinsics([np.deg2rad(yaw_deg)], [np.deg2rad(pitch_deg)], 2.0, 40.0)
+    renderer = PbrMeshRenderer({"resolution": resolution, "near": 1, "far": 100, "ssaa": ssaa, "peel_layers": 1})
+    res = renderer.render(render_mesh(glb, frame), extr[0], intr[0], envmap=_unused_light())
+    rgb = res.base_color.permute(1, 2, 0).clamp(0, 1).cpu().numpy()
+    alpha = res.mask.reshape(rgb.shape[:2]).clamp(0, 1).cpu().numpy()
+    return Image.fromarray((np.dstack([rgb, alpha]) * 255 + 0.5).astype(np.uint8), "RGBA")
+
+
+@torch.no_grad()
+def render_materials(glb: Glb, frame: TrellisFrame, extr, intr, resolution, constants=None):
+    """{channel: (H, W, 3) in [0, 1]} of base color, roughness and metallic, unshaded, and the coverage mask (H, W)."""
+    renderer = PbrMeshRenderer({"resolution": resolution, "near": 1, "far": 100, "ssaa": 2, "peel_layers": 1})
+    r = renderer.render(render_mesh(glb, frame, constants), extr, intr, envmap=_unused_light())
+    mask = r.mask.reshape(resolution, resolution).clamp(0, 1).cpu().numpy()
+    out = {"base_color": r.base_color.permute(1, 2, 0).clamp(0, 1).cpu().numpy()}
+    for ch in ("roughness", "metallic"):
+        x = r[ch].reshape(resolution, resolution).clamp(0, 1).cpu().numpy()
+        out[ch] = np.repeat(x[..., None], 3, -1)
+    return out, mask
