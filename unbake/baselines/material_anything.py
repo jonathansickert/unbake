@@ -5,8 +5,8 @@ that already have a texture: the baked asset is written as mesh.obj + texture_kd
 renders it from 36 views, estimates albedo / roughness / metallic per view with its
 material estimator (lighting-aware, with a confidence mask), back-projects them into the
 mesh's UV layout and refines them in UV space. MA keeps the input UVs, so the result maps
-are already in the original layout. They are written in the same format as
-unguided_trellis2.py, so evaluate_uv.py / evaluate_relit.py work unchanged.
+are already in the original layout. They are written in the prediction layout of
+unbake/predictions.py, so evaluate_uv.py / evaluate_relit.py work unchanged.
 
     python -m unbake.baselines.material_anything --out output/predictions/material_anything \
         --ma-dir path/to/MaterialAnything --ma-python path/to/ma_env/bin/python
@@ -35,9 +35,10 @@ os.environ.setdefault("ATTN_BACKEND", "xformers")
 import numpy as np
 from PIL import Image
 
-from unbake.baselines.common import export_textured_glb, load_parts, pbr_material, to_u8, uv_coverage
+from unbake.baselines.common import export_textured_glb, pbr_material, to_u8, uv_coverage
 from unbake.paths import DATA
 from unbake.predictions import PREDICTIONS
+from unbake.views import load_parts
 
 MA_ARGS = ["--add_view_to_prompt", "--ddim_steps", "50", "--new_strength", "1", "--update_strength", "0.5",
            "--view_threshold", "0.1", "--blend", "0", "--dist", "1.2", "--num_viewpoints", "36",

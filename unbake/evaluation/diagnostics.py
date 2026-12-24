@@ -6,12 +6,12 @@ Diagnostics of base color errors and per-object statistics, from the UV evaluati
     model cannot fix brightness or tint (the lighting is refit), so MAE - si3 MAE is the part of the error from
     the overall brightness and tint and si3 MAE the part from shading left in the albedo and wrong details.
     Also the log ratio of predicted to true mean brightness.
-  * Per object (the 8 lightings of an item averaged, n = 10 objects): the difference of every method to a
+  * Per object (the lightings of an item averaged, n = objects): the difference of every method to a
     reference method, with a 95% bootstrap interval over objects, the exact Wilcoxon signed-rank p-value and the
     number of objects where the method is better.
 
     python -m unbake.evaluation.diagnostics --data data --predictions output/predictions \
-        --uv output/eval/metrics_uv.json --relit output/eval/metrics_relit.json --reference trellis_ensemble_delight
+        --uv output/eval/metrics_uv.json --relit output/eval/metrics_relit.json --reference average
 """
 import argparse
 import json
@@ -19,10 +19,10 @@ import os
 
 import numpy as np
 
-from unbake.evaluation.metrics import match_materials, material_maps
 from unbake.evaluation.summary import add_eval_args, evaluation_inputs
-from unbake.gltf_io import Glb
-from unbake.uv_bake import uv_surface_weights
+from unbake.gltf import Glb
+from unbake.materials import match_materials, material_maps
+from unbake.uv import uv_surface_weights
 
 
 def scale_invariant(gt: Glb, pred: Glb, constants=None) -> dict:
@@ -72,7 +72,7 @@ def main():
     add_eval_args(parser)
     parser.add_argument("--uv", required=True, help="metrics_uv.json")
     parser.add_argument("--relit", default=None, help="metrics_relit.json")
-    parser.add_argument("--reference", default="trellis_ensemble_delight")
+    parser.add_argument("--reference", default="average")
     args = parser.parse_args()
 
     out_path = os.path.join(args.output, "diagnostics.json")

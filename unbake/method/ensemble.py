@@ -6,8 +6,8 @@ The error of a single sample is largely variance between samples, so the mean ba
 closer to the ground truth than any single seed. --const-rm replaces roughness and metallic by the constants of
 the input-as-albedo baseline (0.5 / 0), which no method beats on this dataset.
 
-    python -m unbake.ensemble --const-rm --output output/predictions/guided_ensemble \
-        --members output/predictions/guided_s42 output/predictions/guided_s1 output/predictions/guided_s2
+    python -m unbake.method.ensemble --output output/predictions/ens_g \
+        --members output/predictions/raw_g_s42 output/predictions/raw_g_s1 output/predictions/raw_g_s2
 """
 import argparse
 import json
@@ -16,10 +16,10 @@ from pathlib import Path
 
 import numpy as np
 
-from unbake.evaluation.metrics import material_maps
-from unbake.gltf_io import Glb
+from unbake.gltf import Glb
+from unbake.materials import material_maps, texture_size
 from unbake.predictions import INPUT_AS_ALBEDO_CONSTANTS, PREDICTION_FILE
-from unbake.uv_bake import to_gltf_images
+from unbake.uv import to_gltf_images
 
 
 def main():
@@ -40,8 +40,7 @@ def main():
         preds = [Glb(str(d / name / PREDICTION_FILE)) for d in members]
         glb = Glb(meta["input"])  # write into the baked input, so geometry and UV layout stay the input's
         for material in sorted({p.material for p in glb.world_primitives() if p.material is not None}):
-            img = glb.material_base_color_image(material)
-            size = glb.image(img).size if img is not None else (1024, 1024)
+            size = texture_size(glb, material)
             maps = [material_maps(g, material, size) for g in preds]
             mean = {k: np.mean([m[k] for m in maps], 0) for k in ("base_color", "roughness", "metallic")}
             if args.const_rm:

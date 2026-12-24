@@ -1,0 +1,346 @@
+"""
+Bookkeeping of the final UnBake run: balanced lights, batches, verified upload, wiping, statistics
+(python -m unbake.final_run <command> --help). No model runs here; the steps of a batch are in the run primer.
+
+    plan       pick 4 of 8 lights per object, split into batches
+    preflight  check the Hugging Face repo and test one upload
+    archive    check the metrics, upload a batch, verify every file, then (--wipe) delete it locally
+    stats      merge the metrics of all batches: table, paired tests, Holm correction
+
+Folders, below --out:
+    <set>/plan.json                     fixed selection
+    <set>/batches/bNN/data/             dataset root of one batch (symlinks)
+    <set>/batches/bNN/pred/<variant>/   predictions (wiped after the verified upload)
+    <set>/batches/bNN/eval/             metrics of the batch (copied to <set>/metrics/bNN before wiping)
+    <set>/receipts/bNN.json             what was uploaded, with hashes
+"""
+import argparse
+import csv
+import hashlib
+import json
+import os
+import random
+import shutil
+import time
+from pathlib import Path
+
+from unbake.predictions import INPUT_AS_ALBEDO, METHOD_NAMES
+
+MARKER = ".unbake_final_batch"
+METRICS = ("metrics_uv.json", "metrics_relit.json", "diagnostics.json")
+BASELINE = INPUT_AS_ALBEDO
+# folder under pred/ -> name in the metric files (predictions.METHOD_NAMES, else the folder name); these are scored
+SCORED = {f: METHOD_NAMES.get(f, f) for f in (
+    "trellis_unguided_1024", "supermat", "material_anything", "unbake", "supermat_rm", "average", "average_unguided",
+    "unbake_unguided", "abl_trellis_rm", "abl_guided_rm", "abl_ens_rm", "abl_one_seed", "abl_const_rm")}
+# uploaded but not scored
+RAW = ["raw_g_s42", "raw_g_s1", "raw_g_s2", "raw_u_s1", "raw_u_s2", "supermat_sv16"]
+# steps that can be rebuilt from the uploaded folders: deleted without upload
+INTERMEDIATE = ["ens_g", "ens_u", "delit_u", "delit_g_s42"]
+# method, reference
+PRIMARY = [("supermat_rm", "average"), ("average_unguided", "average")]
+
+
+# evaluation objects that earlier experiments already used (30-object set without its 4 tuning objects)
+OLD = """d928b3bfedbb d6aafd92c60a 58a654473132 9262dae6365a 36c371f974e7 8f924396acf4 fce7e0cc1637 f031ba1896e3
+97dd0d215fd4 687b0d72415c 3d95d9cfe60a d7ef44f7352d 93bf472ffcbe 935ab7e542cb 2691259385c3 8e4a64d3d0a5 eb1cdd64db00
+5554c97f7ed6 7fc1eee0889b 19abae83e251 bfddc9e0f161 33aaff3896c5 0858f81fb807 b11072d156ea 73168365be5f 93dc48548262""".split()
+
+
+def write_json(path, obj):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(obj, indent=1))
+    os.replace(tmp, path)
+
+
+def read_ids(path):
+    return [l.strip() for l in open(path) if l.strip() and not l.startswith("#")]
+
+
+# ------------------------------------------------------------------ plan
+def assign_lights(ids, lights, seed):
+    """4 of 8 lights per object; objects are paired and get complementary halves, so every light is used equally."""
+    rng = random.Random(seed)
+    ids, out = sorted(ids), {}
+    rng.shuffle(ids)
+    for i in range(0, len(ids), 2):
+        order = sorted(lights)
+        rng.shuffle(order)
+        for obj, chosen in zip(ids[i:i + 2], (order[:4], order[4:])):
+            out[obj] = sorted(chosen)
+    return out  # in shuffled order
+
+
+def select(root, args):
+    """Object ids: --ids (names or prefixes), or --split of metadata.csv, or every object folder."""
+    present = sorted(d.name for d in root.iterdir() if (d / "meta.json").is_file())
+    if args.ids:
+        found = [[p for p in present if p.startswith(i)] for i in args.ids]
+        assert all(len(f) == 1 for f in found), f"not exactly one object per id: {[len(f) for f in found]}"
+        return [f[0] for f in found]
+    if args.split:
+        rows = list(csv.DictReader(open(root / "metadata.csv")))
+        ids = [r["sha256"] for r in rows if r["split"] == args.split]
+        assert set(ids) <= set(present), f"without bakes: {sorted(set(ids) - set(present))[:3]}"
+        return ids
+    assert not (root / "metadata.csv").exists(), "this dataset has a split: pass --split eval"
+    return present
+
+
+def plan(args):
+    root, out = Path(args.data).resolve(), Path(args.out).resolve() / args.set
+    assert not (out / "plan.json").exists(), f"{out}/plan.json exists: the selection is made only once"
+    ids = select(root, args)
+    assert len(ids) == len(set(ids)) == args.count, f"{len(set(ids))} different ids, expected {args.count}"
+    assert args.count % 2 == 0, "an even number of objects is needed to balance the lights"
+    metas = {i: json.load(open(root / i / "meta.json")) for i in ids}
+    lights = sorted({m["env_map"] for m in metas[ids[0]]})
+    assert len(lights) == 8, lights
+    for i, meta in metas.items():
+        assert sorted(m["env_map"] for m in meta) == lights, f"{i}: not baked under the same 8 lights"
+        for f in ["pbr.glb"] + [m["name"] + ".glb" for m in meta]:
+            assert (root / i / f).is_file(), f"missing {root / i / f}"
+    chosen = assign_lights(ids, lights, args.seed)
+    order, batches = list(chosen), {}
+    for n in range(0, len(order), args.per_batch):
+        name = f"b{n // args.per_batch:02d}"
+        batches[name] = order[n:n + args.per_batch]
+        batch = out / "batches" / name
+        batch.mkdir(parents=True)
+        (batch / MARKER).write_text(f"{args.set}/{name}\n")
+        for i in batches[name]:
+            d = batch / "data" / i
+            d.mkdir(parents=True)
+            meta = [m for m in metas[i] if m["env_map"] in chosen[i]]
+            for f in ["pbr.glb"] + [m["name"] + ".glb" for m in meta]:
+                (d / f).symlink_to(root / i / f)
+            write_json(d / "meta.json", meta)
+    counts = {l: sum(l in c for c in chosen.values()) for l in lights}
+    assert len(set(counts.values())) == 1, counts
+    write_json(out / "plan.json", {"set": args.set, "seed": args.seed, "data": str(root), "lights": chosen,
+                                   "batches": batches, "uses_per_light": counts})
+    print(f"{len(ids)} objects, {4 * len(ids)} inputs, {len(batches)} batches, every light used {counts[lights[0]]} times")
+
+
+# ------------------------------------------------------------------ Hugging Face
+def api():
+    from huggingface_hub import HfApi
+    return HfApi()
+
+
+def check_repo(hub, repo, allow_public):
+    info = hub.repo_info(repo, repo_type="dataset")
+    assert info.private or allow_public, f"{repo} is public. Ask the owner, then pass --allow-public if that is intended."
+
+
+def file_hashes(path):
+    """(size, sha256, git blob sha1): the Hub lists sha256 for large files and the git hash for small ones."""
+    size = path.stat().st_size
+    sha, git = hashlib.sha256(), hashlib.sha1(f"blob {size}\0".encode())
+    with open(path, "rb") as f:
+        while chunk := f.read(1 << 22):
+            sha.update(chunk)
+            git.update(chunk)
+    return size, sha.hexdigest(), git.hexdigest()
+
+
+def verify(hub, repo, local, folders):
+    """Compare local files {path in repo: Path} with the Hub by size and hash. Returns the problems."""
+    remote = {}
+    for folder in folders:
+        for f in hub.list_repo_tree(repo, path_in_repo=folder, recursive=True, repo_type="dataset"):
+            if hasattr(f, "blob_id"):  # files only
+                remote[f.path] = f
+    problems, manifest = [], {}
+    for name, path in local.items():
+        size, sha, git = file_hashes(path)
+        manifest[name] = {"size": size, "sha256": sha}
+        f = remote.get(name)
+        if f is None:
+            problems.append(f"missing: {name}")
+        elif f.size != size or (f.lfs.sha256 != sha if f.lfs else f.blob_id != git):
+            problems.append(f"different: {name}")
+    return problems, manifest
+
+
+def upload(hub, repo, folder, target, message, tries=5):
+    for n in range(tries):
+        try:
+            return hub.upload_folder(repo_id=repo, repo_type="dataset", folder_path=str(folder), path_in_repo=target,
+                                     commit_message=message)
+        except Exception as e:  # network errors and rate limits: files already sent are skipped on the next try
+            print(f"  upload failed ({n + 1}/{tries}): {type(e).__name__}: {str(e)[:300]}", flush=True)
+            if n == tries - 1:
+                raise
+            time.sleep(60 * 2 ** n)
+
+
+def preflight(args):
+    from huggingface_hub.errors import RepositoryNotFoundError
+    hub = api()
+    print("logged in as", hub.whoami()["name"])
+    try:
+        check_repo(hub, args.repo, args.allow_public)
+    except RepositoryNotFoundError:
+        assert args.create, f"{args.repo} not found or no access. Pass --create to make it as a private dataset."
+        hub.create_repo(args.repo, repo_type="dataset", private=True)
+        print("created", args.repo, "(private)")
+    out = Path(args.out).resolve() / args.set
+    existing = [f for f in hub.list_repo_files(args.repo, repo_type="dataset") if f.startswith(args.set + "/")]
+    assert not existing or args.resume, f"{args.repo}/{args.set}/ already has {len(existing)} files. Ask before adding to it."
+    tmp = out / "preflight"
+    tmp.mkdir(parents=True, exist_ok=True)
+    shutil.copy(out / "plan.json", tmp / "plan.json")
+    upload(hub, args.repo, tmp, f"{args.set}/plan", "Final run: selection")
+    problems, _ = verify(hub, args.repo, {f"{args.set}/plan/plan.json": tmp / "plan.json"}, [f"{args.set}/plan"])
+    assert not problems, problems
+    print("upload and verification work")
+
+
+def archive(args):
+    batch = Path(args.batch).resolve()
+    marker = batch / MARKER
+    assert marker.is_file(), f"{batch} is not a batch of this run"
+    set_name, name = marker.read_text().strip().split("/")
+    top = batch.parent.parent
+    assert (top.name, batch.name) == (set_name, name) and (top / "plan.json").is_file(), "unexpected folder layout"
+    pred = batch / "pred"
+    assert pred.is_dir() and not pred.is_symlink(), f"no {pred} (already wiped?)"
+
+    unknown = {p.name for p in pred.iterdir()} - {*SCORED, *RAW, *INTERMEDIATE}
+    assert not unknown, f"unexpected in {pred}: {sorted(unknown)}. They would be deleted without upload; move them first."
+
+    inputs = [f"{d.name}__{m['name']}" for d in sorted((batch / "data").iterdir()) for m in json.load(open(d / "meta.json"))]
+    failed = set(read_ids(args.failed)) if args.failed else set()  # lines "<folder>/<input>", reported by the agent
+    absent = [f"{v}/{i}" for v in [*SCORED, *RAW[:-1]] for i in inputs if not (pred / v / i / "textured.glb").is_file()]
+    absent += [f"{RAW[-1]}/{i}" for i in inputs
+               if len(list((pred / RAW[-1] / i / "supermat_sv_pred").glob("*/roughness.png"))) != 16
+               or len(list((pred / RAW[-1] / i / "supermat_sv_pred").glob("*/metallic.png"))) != 16]
+    unexplained = sorted(set(absent) - failed)
+    assert not unexplained, f"{len(unexplained)} predictions missing, e.g. {unexplained[:3]}"
+
+    # metrics must cover every prediction before anything can be deleted
+    want = {(BASELINE, i) for i in inputs} | {(SCORED[v], i) for v in SCORED for i in inputs if f"{v}/{i}" not in absent}
+    data = {m: json.load(open(batch / "eval" / m)) for m in METRICS}
+    have = {m: {(r["method"], f"{r['item']}__{r['lighting']}") for r in data[m]["records"]} for m in METRICS[:2]}
+    have[METRICS[2]] = {(k.split("|")[0], "__".join(k.split("|")[1:])) for k in data[METRICS[2]]["scale_invariant"]}
+    for m in METRICS:
+        assert want <= have[m], f"{m} lacks {len(want - have[m])} scores, e.g. {sorted(want - have[m])[:2]}"
+    keep = top / "metrics" / name
+    keep.mkdir(parents=True, exist_ok=True)
+    for m in METRICS:
+        shutil.copy(batch / "eval" / m, keep / m)
+
+    hub = api()
+    check_repo(hub, args.repo, args.allow_public)
+    commits, local, folders = [], {}, []
+    for v in [*SCORED, *RAW, "eval"]:
+        src, dst = (keep, f"{set_name}/metrics/{name}") if v == "eval" else (pred / v, f"{set_name}/predictions/{v}")
+        files = [p for p in sorted(src.rglob("*")) if p.is_file()]
+        if not files:
+            continue
+        print(f"  {v}: {len(files)} files, {sum(p.stat().st_size for p in files) / 1e9:.2f} GB", flush=True)
+        commits.append(str(getattr(upload(hub, args.repo, src, dst, f"{set_name} {name}: {v}"), "oid", "")))
+        local.update({f"{dst}/{p.relative_to(src).as_posix()}": p for p in files})
+        folders.append(dst)
+    problems, manifest = verify(hub, args.repo, local, folders)
+    assert not problems, f"NOT WIPED. {len(problems)} files are not on the Hub as they are here, e.g. {problems[:3]}"
+    receipt = {"repo": args.repo, "batch": f"{set_name}/{name}", "commits": commits, "failed": sorted(failed & set(absent)),
+               "bytes": sum(f["size"] for f in manifest.values()), "files": manifest, "wiped": False}
+    write_json(top / "receipts" / f"{name}.json", receipt)
+    print(f"verified {len(manifest)} files, {receipt['bytes'] / 1e9:.2f} GB")
+    if args.wipe:
+        shutil.rmtree(pred)
+        for extra in ("cond", "work"):  # caches of this batch
+            shutil.rmtree(batch / extra, ignore_errors=True)
+        write_json(top / "receipts" / f"{name}.json", {**receipt, "wiped": True})
+        print(f"wiped {pred}")
+
+
+# ------------------------------------------------------------------ statistics
+def holm(ps):
+    order, out, worst = sorted(range(len(ps)), key=lambda k: ps[k]), [0.0] * len(ps), 0.0
+    for rank, k in enumerate(order):
+        worst = max(worst, min(1.0, (len(ps) - rank) * ps[k]))
+        out[k] = worst
+    return out
+
+
+def stats(args):
+    import numpy as np
+    from unbake.evaluation.diagnostics import paired, per_object
+    top = Path(args.out).resolve() / args.set
+    batches = json.load(open(top / "plan.json"))["batches"]
+    uv, relit, si = [], [], []
+    for name in batches:
+        assert (top / "metrics" / name / METRICS[0]).is_file(), f"batch {name} has no metrics yet"
+        u, r, d = (json.load(open(top / "metrics" / name / m)) for m in METRICS)
+        uv += u["records"]
+        relit += r["records"]
+        for k, v in d["scale_invariant"].items():
+            m, item, light = k.split("|")
+            si.append({"method": m, "item": item, "lighting": light, **v})
+    names = [BASELINE, *SCORED.values()]
+    key = lambda r: (r["item"], r["lighting"])
+    common = set.intersection(*[{key(r) for r in uv if r["method"] == n} for n in names])
+    everything = {key(r) for r in uv}
+    known = {i for i in {k[0] for k in common} if any(i.startswith(o) for o in OLD)} if args.old else set()
+    env_mean = lambda r, k: float(np.mean([e[k] for e in r["relit"].values()]))
+    metrics = {"BC MAE": (uv, lambda r: r["uv"]["base_color"]["MAE"], True), "BC si3": (si, lambda r: r["si3_MAE"], True),
+               "rough MAE": (uv, lambda r: r["uv"]["roughness"]["MAE"], True),
+               "metal MAE": (uv, lambda r: r["uv"]["metallic"]["MAE"], True),
+               "relit PSNR": (relit, lambda r: env_mean(r, "PSNR"), False), "relit SSIM": (relit, lambda r: env_mean(r, "SSIM"), False),
+               "relit LPIPS": (relit, lambda r: env_mean(r, "LPIPS"), True), "relit MAE": (relit, lambda r: env_mean(r, "MAE"), True)}
+    lines = [f"# {args.set}: {len({k[0] for k in common})} objects, {len(common)} inputs scored for every method "
+             f"({len(everything) - len(common)} dropped)", ""]
+    for title, keep in [("All objects", common)] + ([("New objects only (never used before)", {k for k in common if k[0] not in known})] if known else []):
+        sel = {m: per_object([r for r in recs if key(r) in keep], f) for m, (recs, f, _) in metrics.items()}
+        n = len({k[0] for k in keep})
+        lines += [f"## {title} (n = {n})", "", "| Method | " + " | ".join(metrics) + " |", "|---" * (len(metrics) + 1) + "|"]
+        for name in names:
+            lines.append(f"| {name} | " + " | ".join(
+                f"{np.mean(list(sel[m][name].values())):.{2 if m == 'relit PSNR' else 4}f}" for m in metrics) + " |")
+        tests = [(a, b, m) for a, b in PRIMARY for m in ("BC MAE", "relit PSNR")]
+        res = [paired(sel[m], a, b, metrics[m][2]) for a, b, m in tests]
+        lines += ["", "Primary tests, difference = method minus `average` (positive MAE / negative PSNR: `average` is better)", "",
+                  "| Method | Metric | Difference [95% CI] | p | Holm p | Method better |", "|---|---|---|---|---|---|"]
+        for (a, _, m), r, h in zip(tests, res, holm([r["p"] for r in res])):
+            lines.append(f"| {a} | {m} | {r['diff']:+.4f} [{r['ci'][0]:+.4f}, {r['ci'][1]:+.4f}] | {r['p']:.2g} | {h:.2g} | {r['wins']}/{r['n']} |")
+        lines += ["", "Secondary, uncorrected, difference = method minus `average`", "",
+                  "| Method | " + " | ".join(metrics) + " |", "|---" * (len(metrics) + 1) + "|"]
+        for name in names:
+            if name != "average":
+                rs = [paired(sel[m], name, "average", metrics[m][2]) for m in metrics]
+                lines.append(f"| {name} | " + " | ".join(f"{r['diff']:+.4f} (p={r['p']:.2g})" for r in rs) + " |")
+        lines.append("")
+    (top / "STATS.md").write_text("\n".join(lines))
+    print("\n".join(lines))
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="command", required=True)
+    p = sub.add_parser("plan"); p.set_defaults(run=plan)
+    p.add_argument("--data", required=True); p.add_argument("--split", help="use the objects with this split in metadata.csv")
+    p.add_argument("--count", type=int, required=True); p.add_argument("--ids", nargs="+", help="only these objects (id prefixes)")
+    p.add_argument("--per-batch", type=int, default=10); p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--set", required=True); p.add_argument("--out", required=True)
+    p = sub.add_parser("preflight"); p.set_defaults(run=preflight)
+    p.add_argument("--set", required=True); p.add_argument("--out", required=True); p.add_argument("--repo", required=True)
+    p.add_argument("--create", action="store_true"); p.add_argument("--allow-public", action="store_true")
+    p.add_argument("--resume", action="store_true")
+    p = sub.add_parser("archive"); p.set_defaults(run=archive)
+    p.add_argument("--batch", required=True); p.add_argument("--repo", required=True)
+    p.add_argument("--failed", help="file with lines <variant>/<input>: predictions that could not be made")
+    p.add_argument("--wipe", action="store_true"); p.add_argument("--allow-public", action="store_true")
+    p = sub.add_parser("stats"); p.set_defaults(run=stats)
+    p.add_argument("--set", required=True); p.add_argument("--out", required=True)
+    p.add_argument("--old", action="store_true", help="also report without the objects that earlier experiments used")
+    args = ap.parse_args()
+    args.run(args)
+
+
+if __name__ == "__main__":
+    main()

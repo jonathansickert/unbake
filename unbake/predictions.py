@@ -18,24 +18,13 @@ PREDICTION_FILE = "textured.glb"
 # values for these (an unlit export writes 0.9/0, a glTF without factors means 1/1 by spec).
 INPUT_AS_ALBEDO = "input as albedo"
 INPUT_AS_ALBEDO_CONSTANTS = {"roughness": 0.5, "metallic": 0.0}
-# Prediction folder -> display name, in table order. Other folders under --predictions are
-# evaluated too, under their folder name (e.g. extra seeds: trellis_unguided_512_s0).
+# Prediction folder -> display name, in table order (the baselines). Every other folder under --predictions is
+# evaluated too, under its folder name (UnBake: "average", its ablations: see the run primer).
 METHOD_NAMES = {
-    "trellis_unguided_512": "TRELLIS.2 (unguided, 512)",
     "trellis_unguided_1024": "TRELLIS.2 (unguided, 1024)",
     "supermat": "SuperMat",
     "material_anything": "Material Anything",
-    "rgbx": "RGB<->X",
-    "guided_supermat_sv_b1": "UnBake basic (rebake + SuperMat 16v, beta 1)",
-    "guided_supermat_sv_b1_1024": "UnBake basic 1024 (rebake + SuperMat 16v, beta 1)",
-    "guided_supermat_sv_b1_1024_vis_ss4": "UnBake 1024 (rebake + visibility + SuperMat 16v, beta 1)",
-    "guided_supermat_sv_b1_1024_vis_ss4_detail": "UnBake 1024 + detail recovery",
-    "trellis1024_bc+supermat_rm": "Hybrid (TRELLIS.2 base color + SuperMat r/m)",
-    "hybrid_detail": "Hybrid + detail recovery",
-    "guided+sm16_rm": "UnBake base color + fused SuperMat 16v r/m",
-    "guided_detail+sm16_rm": "UnBake base color + detail + fused SuperMat 16v r/m",
 }
-
 
 def input_name(item: DatasetItem, lighting: Lighting) -> str:
     return f"{item.id}__{lighting.name}"

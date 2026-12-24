@@ -24,11 +24,11 @@ import torch
 from PIL import Image
 
 from unbake.evaluation.metrics import RenderMetrics
-from unbake.evaluation.render import (ENV_MAP_MEAN_LUMINANCE, EVAL_ENV_MAPS, NUM_VIEWS, RESOLUTION,
-                                      held_out_cameras, load_envmap, render_mesh, render_views)
 from unbake.evaluation.summary import add_eval_args, evaluation_inputs, report_all
-from unbake.gltf_io import Glb
-from unbake.uv_bake import TrellisFrame
+from unbake.gltf import Glb
+from unbake.render import (ENV_MAP_MEAN_LUMINANCE, EVAL_ENV_MAPS, NUM_VIEWS, RESOLUTION, held_out_cameras,
+                           load_envmap, render_mesh, render_relit)
+from unbake.uv import TrellisFrame
 
 parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
 add_eval_args(parser)
@@ -73,8 +73,8 @@ start = time.time()
 for n, index in enumerate(items):
     item = dataset[index]
     gt = item.ground_truth()
-    frame = TrellisFrame(np.concatenate([p.positions for p in gt.world_primitives()]))  # same placement for all
-    gt_renders, masks = render_views(render_mesh(gt, frame), envs, cameras, RESOLUTION)
+    frame = TrellisFrame.of(gt)  # same placement for all
+    gt_renders, masks = render_relit(render_mesh(gt, frame), envs, cameras, RESOLUTION)
     render_dir = os.path.join(args.output, "renders", item.id)
     save_renders(gt_renders, os.path.join(render_dir, "ground_truth.png"))
     print(f"[{n + 1}/{len(items)}] {item.id[:12]}  ({len(item.lightings)} lighting conditions, {time.time() - start:.0f}s elapsed)")
@@ -86,7 +86,7 @@ for n, index in enumerate(items):
             if not os.path.isfile(path):
                 missing[name].append(path)
                 continue
-            renders, _ = render_views(render_mesh(Glb(path), frame, constants), envs, cameras, RESOLUTION)
+            renders, _ = render_relit(render_mesh(Glb(path), frame, constants), envs, cameras, RESOLUTION)
             records.append({"item": item.id, "lighting": lighting.name, "method": name, "path": path,
                             "relit": {env: render_metrics(renders[env], gt_renders[env], masks) for env in envs}})
             save_renders(renders, os.path.join(render_dir, slug(name), f"{lighting.name}.png"))
