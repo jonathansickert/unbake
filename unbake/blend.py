@@ -7,7 +7,7 @@ import argparse, json, os, sys
 from pathlib import Path
 import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from unbake.evaluation.metrics import material_maps
+from unbake.evaluation.metrics import match_materials, material_maps
 from unbake.gltf_io import Glb
 from unbake.uv_bake import to_gltf_images
 
@@ -22,10 +22,11 @@ for n in sorted(p.parent.name for p in Path(args.a).glob("*/textured.glb")):
     if (out / "meta.json").exists() or not (Path(args.b) / n / "textured.glb").exists():
         continue
     ga, gb = Glb(str(Path(args.a) / n / "textured.glb")), Glb(str(Path(args.b) / n / "textured.glb"))
+    same = match_materials(ga, gb)  # B may number its materials differently (SuperMat's export can)
     for m in sorted({p.material for p in ga.world_primitives() if p.material is not None}):
         img = ga.material_base_color_image(m)
         size = ga.image(img).size if img is not None else (1024, 1024)
-        ma, mb = material_maps(ga, m, size), material_maps(gb, m, size)
+        ma, mb = material_maps(ga, m, size), material_maps(gb, same[m], size)
         ma["base_color"] = np.clip(srgb(args.w * lin(ma["base_color"]) + (1 - args.w) * lin(mb["base_color"])), 0, 1)
         ga.set_pbr_textures(m, *to_gltf_images(ma))
     out.mkdir(parents=True, exist_ok=True)
