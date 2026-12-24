@@ -6,13 +6,25 @@ Install the repo once, editable, into the environment that has the TRELLIS.2 dep
 pip install --no-deps --no-build-isolation -e .     # unbake + trellis2, from the repo root
 ```
 
-Then every script runs as a module from the repo root (`python -m unbake.method.sample --help`). Default paths
-(`data/`, `output/`, `env_maps/`) point into the repository (`unbake/paths.py`).
+One asset, from the command line or from Python:
+
+```sh
+python main.py --input examples/cauldron_baked.glb --output output/cauldron --sm-dir ../SuperMat --ckpt-dir /tmp/supermat
+```
+
+```python
+import unbake
+unbake.run("examples/cauldron_baked.glb", "output/cauldron", sm_dir="../SuperMat", ckpt_dir="/tmp/supermat")
+```
+
+Default paths (`data/`, `output/`, `env_maps/`) point into the repository (`unbake/paths.py`). The library is in
+`unbake/`; everything that runs is in `main.py` (one asset) and `scripts/` (datasets, evaluation, figures):
 
 ```
-unbake/
+main.py                   UnBake on one asset (unbake.run)
+unbake/                   the library: per-asset functions, no command lines; the public API is importable
+                          from the package itself (from unbake import run, ensemble, blend, Glb, ...)
   dataset.py              dataset access: items, their lighting conditions, baked assets, ground truth
-  download_dataset.py     fetch the dataset from Hugging Face
   predictions.py          prediction layout and the display names of the baselines
   paths.py                default locations (data/, output/, env_maps/)
   gltf.py                 GLB reading / writing that keeps the input's structure (Glb)
@@ -20,29 +32,29 @@ unbake/
   uv.py                   TRELLIS.2 space (TrellisFrame), UV rasterization, voxel materials -> UV layout
   views.py                orthographic views of the baked texture (SuperMat views, visibility, fusion)
   render.py               TRELLIS.2 PBR renderer: relighting, the unlit conditioning render, material channels
-  method/                 UnBake, step by step (see method/__init__.py)
+  pipeline/               UnBake, one module per step
+    run.py                all steps on one asset (unbake.run)
     rebake.py             the rebake model: base color x SH shading with visibility, and its loss
-    sampling.py           TRELLIS.2 material stage with rebake guidance
-    sample.py             guided (or --no-guide) samples of every dataset input
+    sampling.py           TRELLIS.2 material samples with rebake guidance
     ensemble.py           mean of the seeds
     delight.py            texture-resolution base color: baked color / fitted shading
     supermat_views.py     SuperMat single-view roughness / metallic on 16 views, and their fusion
     roughness_metallic.py the 16 views fused into a prediction's UV layout
     blend.py              base color blend of two predictions (UnBake: 50/50 with SuperMat)
-  baselines/              one script per baseline; all write the prediction layout
+  baselines/              SuperMat and Material Anything; both write the prediction layout
     common.py             textured.glb writer and texture helpers
-    supermat.py, material_anything.py
     patches/              patch for the Material Anything repo
   evaluation/
     metrics.py            UV-space material metrics, image metrics
     summary.py            shared by the evaluation scripts: arguments, summaries, printed tables
-    evaluate_uv.py        material accuracy in UV space
-    evaluate_relit.py     relighting under held-out env maps
     diagnostics.py        scale-invariant base color MAE, per-object paired tests
+scripts/                  everything that runs on a whole dataset
+  pipeline.py             the pipeline steps: sample, ensemble, delight, supermat-views, roughness-metallic, blend
+  baselines.py            supermat, material-anything
+  evaluate.py             uv, relit, diagnostics
   final_run.py            bookkeeping of the final run: plan, upload, verify, wipe, statistics
-  figures/                figures and tables of the paper (not part of the run)
-    common.py             methods shown, column titles, prediction sets, image helpers
-    qualitative.py, teaser.py, materials.py, uv_maps.py, slide.py, tables.py
+  download_dataset.py     fetch the dataset from Hugging Face
+  figures/                figures and tables of the paper (figure_utils.py: methods, prediction sets, helpers)
 ```
 
 ## The method
@@ -50,20 +62,21 @@ unbake/
 UnBake runs the TRELLIS.2 material stage conditioned on the mesh and an unlit render of its baked texture, and
 guides the sampler with a rebake loss: the decoded base color times Lambertian shading under order-2 SH lighting
 (fitted at every step, with visibility from shadow maps of the mesh) must reproduce the baked texture
-(`method/rebake.py`, `method/sampling.py`). Three seeds are averaged (`ensemble`), the base color is recovered at
+(`unbake/pipeline/rebake.py`, `sampling.py`). Three seeds are averaged (`ensemble`), the base color is recovered at
 texture resolution by dividing the baked color by the fitted shading (`delight`), roughness and metallic come from
 SuperMat's single-view network on 16 views fused into the UV layout (`supermat_views`, `roughness_metallic`), and the
-base color is blended 50/50 in linear color with SuperMat's (`blend`). One dataset:
+base color is blended 50/50 in linear color with SuperMat's (`blend`). The same on a whole dataset:
 
 ```sh
-P=output/predictions
-for s in 42 1 2; do python -m unbake.method.sample --data data/objaverse --seed $s --output $P/raw_g_s$s; done
-python -m unbake.method.ensemble --members $P/raw_g_s42 $P/raw_g_s1 $P/raw_g_s2 --output $P/ens_g
-python -m unbake.method.delight --prior $P/ens_g --output $P/delit_g
-python -m unbake.method.supermat_views --data data/objaverse --output $P/supermat_sv16 --sm-dir ../SuperMat --ckpt-dir /tmp/supermat
-python -m unbake.method.roughness_metallic --data data/objaverse --predictions $P --prior-run $P/supermat_sv16 --variants unbake=delit_g
-python -m unbake.baselines.supermat --input data/objaverse --out $P/supermat --sm-dir ../SuperMat --ckpt-dir /tmp/supermat
-python -m unbake.method.blend --a $P/unbake --b $P/supermat --w 0.5 --output $P/average
+D=data/objaverse; P=output/predictions; SM="--sm-dir ../SuperMat --ckpt-dir /tmp/supermat"
+for s in 42 1 2; do python scripts/pipeline.py sample --data $D --seed $s --output $P/guided_s$s; done
+python scripts/pipeline.py ensemble --members $P/guided_s42 $P/guided_s1 $P/guided_s2 --output $P/guided_ensemble
+python scripts/pipeline.py delight --prior $P/guided_ensemble --output $P/guided_ensemble_delit
+python scripts/pipeline.py supermat-views --data $D --output $P/supermat_views $SM
+python scripts/pipeline.py roughness-metallic --data $D --predictions $P --prior-run $P/supermat_views \
+    --variants unbake_no_blend=guided_ensemble_delit
+python scripts/baselines.py supermat --input $D --out $P/supermat $SM
+python scripts/pipeline.py blend --a $P/unbake_no_blend --b $P/supermat --w 0.5 --output $P/unbake
 ```
 
 The full run with all ablations, baselines and the evaluation is in `experiments/final_run_primer.txt`.
@@ -78,24 +91,24 @@ output/predictions/<method>/<item id>__<lighting name>/textured.glb   (+ cond.pn
 ```
 
 `predictions.py` gives the baselines' folders display names (`METHOD_NAMES`); other folders are evaluated under their
-folder name. The input-as-albedo reference (baked texture as base color, roughness 0.5, metallic 0) is always
+folder name (UnBake: `unbake`). The input-as-albedo reference (baked texture as base color, roughness 0.5, metallic 0) is always
 included.
 
 ## Baselines
 
 | Module | Method |
 |---|---|
-| `method.sample --no-guide` | TRELLIS.2 material stage without guidance (same conditioning and seed): `trellis_unguided_1024`. |
-| `baselines.supermat` | SuperMat: 6 orthographic renders of the baked asset, multi-view prediction, back-projection into the UV layout and SuperMat's UV refinement. |
-| `baselines.material_anything` | Material Anything in its mode for textured meshes (36 views, UV refinement); needs `patches/material_anything_skip_controlnet.patch` in the MA repo. |
+| `scripts/pipeline.py sample --no-guide` | TRELLIS.2 material stage without guidance (same conditioning and seed): `trellis_unguided_1024`. |
+| `scripts/baselines.py supermat` | SuperMat: 6 orthographic renders of the baked asset, multi-view prediction, back-projection into the UV layout and SuperMat's UV refinement. |
+| `scripts/baselines.py material-anything` | Material Anything in its mode for textured meshes (36 views, UV refinement); needs `patches/material_anything_skip_controlnet.patch` in the MA repo. |
 
 ## Evaluation
 
 | Module | Purpose |
 |---|---|
-| `evaluation.evaluate_uv` | Material accuracy in UV space: surface-area-weighted MAE / PSNR of base color, roughness and metallic against `pbr.glb`. Predictions are matched to the ground truth face by face (mesh names, order and material numbering may differ; a different UV layout is an error). |
-| `evaluation.evaluate_relit` | Relighting: prediction and ground truth rendered under the held-out env maps in `env_maps/eval/` (not used to create the dataset, scaled to the same mean luminance), 8 held-out views; LPIPS on the full frame, PSNR / SSIM / MAE on object pixels. |
-| `evaluation.diagnostics` | Scale-invariant base color MAE, and per-object differences to a reference method with bootstrap intervals and Wilcoxon p-values. |
+| `scripts/evaluate.py uv` | Material accuracy in UV space: surface-area-weighted MAE / PSNR of base color, roughness and metallic against `pbr.glb`. Predictions are matched to the ground truth face by face (mesh names, order and material numbering may differ; a different UV layout is an error). |
+| `scripts/evaluate.py relit` | Relighting: prediction and ground truth rendered under the held-out env maps in `env_maps/eval/` (not used to create the dataset, scaled to the same mean luminance), 8 held-out views; LPIPS on the full frame, PSNR / SSIM / MAE on object pixels. |
+| `scripts/evaluate.py diagnostics` | Scale-invariant base color MAE, and per-object differences to a reference method with bootstrap intervals and Wilcoxon p-values. |
 
 Both evaluations write one record per (item, lighting, method) and a summary to `metrics_uv.json` /
 `metrics_relit.json`; missing predictions are skipped and reported. The renderer's SSAO samples are seeded per
@@ -105,15 +118,15 @@ method).
 ## Figures
 
 The figure scripts read one or more prediction sets (`--set objaverse=data/objaverse,output/predictions`) and show
-the input, the baselines, UnBake and the ground truth; see `figures/common.py`. Rendered tiles are cached, so the
-layout can be redone without a GPU. `figures.tables` writes the markdown and LaTeX tables from the metric files.
+the input, the baselines, UnBake and the ground truth; see `scripts/figures/figure_utils.py`. Rendered tiles are cached, so the
+layout can be redone without a GPU. `scripts/figures/tables.py` writes the markdown and LaTeX tables from the metric files.
 
 ## Environment
 
 - `transformers` 4.x (tested 4.57.1). 5.x renamed DINOv3's layers.
 - `opencv-python-headless` 4.x (tested 4.11.0.86).
 - xformers 0.0.31 on Blackwell (sm_120) dispatches to its Hopper-only FlashAttention-3 kernel;
-  `method/sampling.py` turns it off.
+  `unbake/pipeline/sampling.py` turns it off.
 - Build the CUDA extensions for your GPU: set `TORCH_CUDA_ARCH_LIST` to its compute capability
   (`nvidia-smi --query-gpu=compute_cap --format=csv`).
 - Gated weights: `facebook/dinov3-vitl16-pretrain-lvd1689m` and `briaai/RMBG-2.0`. Weights are cached in

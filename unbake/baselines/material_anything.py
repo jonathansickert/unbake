@@ -8,7 +8,7 @@ mesh's UV layout and refines them in UV space. MA keeps the input UVs, so the re
 are already in the original layout. They are written in the prediction layout of
 unbake/predictions.py, so evaluate_uv.py / evaluate_relit.py work unchanged.
 
-    python -m unbake.baselines.material_anything --out output/predictions/material_anything \
+    python scripts/baselines/material_anything.py --out output/predictions/material_anything \
         --ma-dir path/to/MaterialAnything --ma-python path/to/ma_env/bin/python
 
 Settings follow MA's bash/test.sh (36 views, UV refinement, --device 2080 i.e. 1024^2 UV
@@ -20,14 +20,11 @@ MA (like its own --use_multiple_objects) and split again afterwards.
 Runs under the trellis2 env; MA itself runs in its own env (--ma-python: diffusers 0.28,
 pytorch3d, kaolin) as a subprocess.
 """
-import argparse
 import json
 import os
 import shutil
 import subprocess
-import sys
 import time
-import traceback
 from pathlib import Path
 
 os.environ.setdefault("ATTN_BACKEND", "xformers")
@@ -36,8 +33,6 @@ import numpy as np
 from PIL import Image
 
 from unbake.baselines.common import export_textured_glb, pbr_material, to_u8, uv_coverage
-from unbake.paths import DATA
-from unbake.predictions import PREDICTIONS
 from unbake.views import load_parts
 
 MA_ARGS = ["--add_view_to_prompt", "--ddim_steps", "50", "--new_strength", "1", "--update_strength", "0.5",
@@ -139,42 +134,3 @@ def run_asset(path, out_dir, args):
             "total_s": round(time.time() - t0, 1)}
     (out_dir / "meta.json").write_text(json.dumps(meta, indent=2))
     return meta
-
-
-def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--input", default=DATA, help="an asset file, or a directory searched with --pattern")
-    ap.add_argument("--pattern", default="*/*_rot*.glb")
-    ap.add_argument("--out", default=f"{PREDICTIONS}/material_anything")
-    ap.add_argument("--ma-dir", required=True, help="clone of https://github.com/3DTopia/MaterialAnything, patched")
-    ap.add_argument("--ma-python", required=True, help="python of the Material Anything environment")
-    ap.add_argument("--work-dir", default="/tmp/material_anything_work", help="MA's intermediate renders (large)")
-    ap.add_argument("--prompt", default="an object", help="text prompt for MA ({name} = input file name; the dataset's names are lighting names, so neutral by default)")
-    ap.add_argument("--seed", type=int, default=42)
-    ap.add_argument("--texture-size", type=int, default=1024, help="size of each atlas inside MA's texture")
-    ap.add_argument("--keep-work", action="store_true")
-    ap.add_argument("--overwrite", action="store_true")
-    args = ap.parse_args()
-
-    inp = Path(args.input)
-    assets = [inp] if inp.is_file() else sorted(inp.glob(args.pattern))
-    if not assets:
-        sys.exit(f"no assets found in {inp} with pattern {args.pattern}")
-    for i, path in enumerate(assets):
-        name = path.stem if inp.is_file() else str(path.relative_to(inp).with_suffix("")).replace(os.sep, "__")
-        out_dir = Path(args.out) / name
-        if (out_dir / "meta.json").exists() and not args.overwrite:
-            print(f"[{i + 1}/{len(assets)}] skip {name} (done)")
-            continue
-        out_dir.mkdir(parents=True, exist_ok=True)
-        (out_dir / "error.txt").unlink(missing_ok=True)
-        try:
-            meta = run_asset(path, out_dir, args)
-            print(f"[{i + 1}/{len(assets)}] {name}: {meta['total_s']} s", flush=True)
-        except Exception as e:
-            print(f"[{i + 1}/{len(assets)}] FAILED {name}: {type(e).__name__}: {e}", flush=True)
-            (out_dir / "error.txt").write_text(traceback.format_exc())
-
-
-if __name__ == "__main__":
-    main()

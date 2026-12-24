@@ -6,12 +6,6 @@ material decoder, the rebake loss (rebake.py) is evaluated on the decoded base c
 gradient steps through the decoder only; sampling then continues from the corrected x0 with the predicted noise.
 All networks stay frozen. Without a Rebake object the same loop gives the unguided TRELLIS.2 sample.
 """
-import os
-
-os.environ.setdefault("HF_HOME", "/tmp/hf_cache/")
-os.environ["ATTN_BACKEND"] = "xformers"
-os.environ["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:True"
-
 import numpy as np
 import torch
 from xformers.ops.fmha import dispatch as _xformers_dispatch
@@ -21,9 +15,12 @@ _xformers_dispatch._set_use_fa3(False)  # the FA3 kernel crashes on Blackwell GP
 from trellis2 import models
 from trellis2.pipelines import Trellis2TexturingPipeline, rembg
 
+import trimesh
+
 from unbake.gltf import Glb
 from unbake.materials import texture_size
-from unbake.uv import bake_voxels_to_uv, to_gltf_images
+from unbake.render import render_unlit
+from unbake.uv import TrellisFrame, bake_voxels_to_uv, merge, to_gltf_images
 
 REPO = "microsoft/TRELLIS.2-4B"
 GUIDE_T = (0.0, 0.8)  # guide the steps with GUIDE_T[0] <= t <= GUIDE_T[1]
@@ -50,6 +47,21 @@ def load_pipeline(resolution):
     # texture-stage CFG off, as released
     pipeline.tex_slat_sampler_params.update(guidance_strength=1.0, guidance_interval=[0.6, 0.9], guidance_rescale=0.0)
     return pipeline
+
+
+@torch.no_grad()
+def conditioning(pipeline, glb: Glb, frame: TrellisFrame, resolution: int):
+    """The conditioning image (unlit render of the baked texture) and its DINOv3 features on the CPU."""
+    image = render_unlit(glb, frame)
+    cond = pipeline.get_cond([pipeline.preprocess_image(image)], resolution, include_neg_cond=False)["cond"].cpu()
+    return image, cond
+
+
+@torch.no_grad()
+def shape_latent(pipeline, glb: Glb, frame: TrellisFrame, resolution: int):
+    """TRELLIS.2 shape latent of the input mesh (the geometry is kept, only the materials are sampled)."""
+    positions, _, faces = merge(glb.world_primitives(), frame)
+    return pipeline.encode_shape_slat(trimesh.Trimesh(vertices=positions, faces=faces, process=False), resolution)
 
 
 def guided_sample(pipeline, flow, decoder, cond, shape_slat, rebake, seed, offload_flow=True):

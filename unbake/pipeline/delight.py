@@ -15,23 +15,15 @@ e = mean shading. Low frequencies come from the prior and only details from the 
 c <- blur(c_p) * c / blur(c), a Gaussian of --split texels (at 1024 px) inside the UV islands. Colors are
 converted with the sRGB transfer function (as the bakes are written). Roughness and metallic are set to 0.5 / 0
 (roughness_metallic.py fills them in).
-
-    python -m unbake.method.delight --prior output/predictions/ens_g --output output/predictions/delit_g
 """
-import argparse
-import json
-import os
-import time
-from pathlib import Path
-
 import numpy as np
 import torch
 import torch.nn.functional as F
 
 from unbake.gltf import Glb
 from unbake.materials import material_maps, texture_size
-from unbake.method.rebake import RIDGE, VIS_DIRS, VIS_RES, fit_light, visibility_transfer
-from unbake.predictions import INPUT_AS_ALBEDO_CONSTANTS, PREDICTION_FILE
+from unbake.pipeline.rebake import RIDGE, VIS_DIRS, VIS_RES, fit_light, visibility_transfer
+from unbake.predictions import INPUT_AS_ALBEDO_CONSTANTS
 from unbake.uv import TrellisFrame, merge, texels, to_gltf_images
 
 VOXEL_RESOLUTION = 1024  # voxel size of the normal offset in the visibility test
@@ -98,37 +90,12 @@ def delight(baked: Glb, prior: Glb, shadow: float, split: float):
     return out, float(w.mean())
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--prior", required=True, help="prediction folder with the prior base color per input")
-    parser.add_argument("--output", required=True)
-    parser.add_argument("--shadow", type=float, default=0.3, help="shading (relative to the median) below which the prior takes over")
-    parser.add_argument("--split", type=float, default=4.0, help="Gaussian sigma in texels at 1024 px; 0 = off")
-    args = parser.parse_args()
-
-    for meta_path in sorted(Path(args.prior).glob("*/meta.json")):
-        name = meta_path.parent.name
-        out = Path(args.output) / name
-        if (out / "meta.json").exists():
-            continue
-        t0 = time.time()
-        meta = json.loads(meta_path.read_text())
-        prior = Glb(str(meta_path.parent / PREDICTION_FILE))
-        glb = Glb(meta["input"])
-        maps, wmean = delight(glb, prior, args.shadow, args.split)
-        for material, bc in maps.items():
-            h, w = bc.shape[:2]
-            rm = {k: np.full((h, w), INPUT_AS_ALBEDO_CONSTANTS[k], np.float32) for k in ("roughness", "metallic")}
-            glb.set_pbr_textures(material, *to_gltf_images({"base_color": bc, **rm}))
-        os.makedirs(out, exist_ok=True)
-        glb.save(str(out / PREDICTION_FILE))
-        (out / "meta.json").write_text(json.dumps({
-            "input": meta["input"], "method": "delight", "prior": str(meta_path.parent), "shadow": args.shadow,
-            "split": args.split, "transfer": "srgb", "dirs": VIS_DIRS, "division_weight_mean": round(wmean, 4),
-            "time_s": round(time.time() - t0, 1)}, indent=2))
-        print(f"{name[:8]}…{name.split('__')[-1][:20]}: division weight {wmean:.2f}, {time.time() - t0:.0f} s", flush=True)
-        torch.cuda.empty_cache()
-
-
-if __name__ == "__main__":
-    main()
+def delight_prediction(input_path: str, prior_path: str, shadow: float = 0.3, split: float = 4.0):
+    """The baked input with the de-lit base color, roughness 0.5 and metallic 0, and the mean division weight."""
+    prior, glb = Glb(str(prior_path)), Glb(input_path)
+    maps, wmean = delight(glb, prior, shadow, split)
+    for material, bc in maps.items():
+        h, w = bc.shape[:2]
+        rm = {k: np.full((h, w), INPUT_AS_ALBEDO_CONSTANTS[k], np.float32) for k in ("roughness", "metallic")}
+        glb.set_pbr_textures(material, *to_gltf_images({"base_color": bc, **rm}))
+    return glb, wmean

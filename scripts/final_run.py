@@ -1,6 +1,6 @@
 """
 Bookkeeping of the final UnBake run: balanced lights, batches, verified upload, wiping, statistics
-(python -m unbake.final_run <command> --help). No model runs here; the steps of a batch are in the run primer.
+(python scripts/final_run.py <command> --help). No model runs here; the steps of a batch are in the run primer.
 
     plan       pick 4 of 8 lights per object, split into batches
     preflight  check the Hugging Face repo and test one upload
@@ -24,21 +24,23 @@ import shutil
 import time
 from pathlib import Path
 
-from unbake.predictions import INPUT_AS_ALBEDO, METHOD_NAMES
+from unbake import INPUT_AS_ALBEDO, METHOD_NAMES
 
 MARKER = ".unbake_final_batch"
 METRICS = ("metrics_uv.json", "metrics_relit.json", "diagnostics.json")
 BASELINE = INPUT_AS_ALBEDO
 # folder under pred/ -> name in the metric files (predictions.METHOD_NAMES, else the folder name); these are scored
 SCORED = {f: METHOD_NAMES.get(f, f) for f in (
-    "trellis_unguided_1024", "supermat", "material_anything", "unbake", "supermat_rm", "average", "average_unguided",
-    "unbake_unguided", "abl_trellis_rm", "abl_guided_rm", "abl_ens_rm", "abl_one_seed", "abl_const_rm")}
+    "trellis_unguided_1024", "supermat", "material_anything", "unbake", "unbake_no_blend", "supermat_fused_rm",
+    "unbake_unguided", "unbake_unguided_no_blend", "abl_unguided_fused_rm", "abl_guided_fused_rm",
+    "abl_ensemble_fused_rm", "abl_one_seed", "abl_constant_rm")}
 # uploaded but not scored
-RAW = ["raw_g_s42", "raw_g_s1", "raw_g_s2", "raw_u_s1", "raw_u_s2", "supermat_sv16"]
+RAW = ["guided_s42", "guided_s1", "guided_s2", "unguided_s1", "unguided_s2", "supermat_views"]
 # steps that can be rebuilt from the uploaded folders: deleted without upload
-INTERMEDIATE = ["ens_g", "ens_u", "delit_u", "delit_g_s42"]
+INTERMEDIATE = ["guided_ensemble", "unguided_ensemble", "unguided_ensemble_delit", "guided_s42_delit"]
 # method, reference
-PRIMARY = [("supermat_rm", "average"), ("average_unguided", "average")]
+REFERENCE = "unbake"  # the method
+PRIMARY = [("supermat_fused_rm", REFERENCE), ("unbake_unguided", REFERENCE)]
 
 
 # evaluation objects that earlier experiments already used (30-object set without its 4 tuning objects)
@@ -270,7 +272,7 @@ def holm(ps):
 
 def stats(args):
     import numpy as np
-    from unbake.evaluation.diagnostics import paired, per_object
+    from unbake import paired, per_object
     top = Path(args.out).resolve() / args.set
     batches = json.load(open(top / "plan.json"))["batches"]
     uv, relit, si = [], [], []
@@ -304,15 +306,15 @@ def stats(args):
                 f"{np.mean(list(sel[m][name].values())):.{2 if m == 'relit PSNR' else 4}f}" for m in metrics) + " |")
         tests = [(a, b, m) for a, b in PRIMARY for m in ("BC MAE", "relit PSNR")]
         res = [paired(sel[m], a, b, metrics[m][2]) for a, b, m in tests]
-        lines += ["", "Primary tests, difference = method minus `average` (positive MAE / negative PSNR: `average` is better)", "",
+        lines += ["", f"Primary tests, difference = method minus `{REFERENCE}` (positive MAE / negative PSNR: `{REFERENCE}` is better)", "",
                   "| Method | Metric | Difference [95% CI] | p | Holm p | Method better |", "|---|---|---|---|---|---|"]
         for (a, _, m), r, h in zip(tests, res, holm([r["p"] for r in res])):
             lines.append(f"| {a} | {m} | {r['diff']:+.4f} [{r['ci'][0]:+.4f}, {r['ci'][1]:+.4f}] | {r['p']:.2g} | {h:.2g} | {r['wins']}/{r['n']} |")
-        lines += ["", "Secondary, uncorrected, difference = method minus `average`", "",
+        lines += ["", f"Secondary, uncorrected, difference = method minus `{REFERENCE}`", "",
                   "| Method | " + " | ".join(metrics) + " |", "|---" * (len(metrics) + 1) + "|"]
         for name in names:
-            if name != "average":
-                rs = [paired(sel[m], name, "average", metrics[m][2]) for m in metrics]
+            if name != REFERENCE:
+                rs = [paired(sel[m], name, REFERENCE, metrics[m][2]) for m in metrics]
                 lines.append(f"| {name} | " + " | ".join(f"{r['diff']:+.4f} (p={r['p']:.2g})" for r in rs) + " |")
         lines.append("")
     (top / "STATS.md").write_text("\n".join(lines))

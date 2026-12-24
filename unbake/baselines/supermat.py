@@ -8,7 +8,7 @@ mesh's original UV layout (depth-tested, weighted by the cosine between normal a
 direction) and finally passed through SuperMat's UV refinement networks (base color and
 roughness/metallic) with the UV position map and mask.
 
-    python -m unbake.baselines.supermat --out output/predictions/supermat \
+    python scripts/baselines/supermat.py --input data/objaverse --out output/predictions/supermat \
         --sm-dir path/to/SuperMat --ckpt-dir path/to/SuperMat/checkpoints
 
 Runs in an env with SuperMat's requirements (diffusers) on top of the trellis2 packages.
@@ -30,8 +30,6 @@ import nvdiffrast.torch as dr
 from PIL import Image
 
 from unbake.baselines.common import dilate, export_textured_glb, pbr_material, to_u8
-from unbake.paths import DATA
-from unbake.predictions import PREDICTIONS
 from unbake.views import EXTENT, VIEWS, c2w_matrix, load_parts, normalization, normalize, render_ortho, to_view
 
 @torch.no_grad()
@@ -235,39 +233,18 @@ def finalize(path, out_dir, args, t_total):
     (out_dir / "meta.json").write_text(json.dumps(meta, indent=2))
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--input", default=DATA, help="dataset root")
-    ap.add_argument("--pattern", default="*/*_rot*.glb")
-    ap.add_argument("--out", default=f"{PREDICTIONS}/supermat")
-    ap.add_argument("--sm-dir", required=True, help="clone of https://github.com/hyj542682306/SuperMat")
-    ap.add_argument("--ckpt-dir", required=True, help="SuperMat checkpoints (oyiya/SuperMat on Hugging Face)")
-    ap.add_argument("--base-model", default="sd2-community/stable-diffusion-2-1")
-    ap.add_argument("--render-size", type=int, default=1024)
-    ap.add_argument("--texture-size", type=int, default=1024)
-    ap.add_argument("--seed", type=int, default=42)
-    ap.add_argument("--depth-tol", type=float, default=0.01, help="visibility test tolerance (object size 0.9)")
-    ap.add_argument("--no-refine", action="store_true", help="skip SuperMat's UV refinement")
-    ap.add_argument("--overwrite", action="store_true")
-    args = ap.parse_args()
+def options(sm_dir, ckpt_dir, **overrides):
+    """Settings of the baseline (as the command line of scripts/baselines/supermat.py)."""
+    o = dict(sm_dir=sm_dir, ckpt_dir=ckpt_dir, base_model="sd2-community/stable-diffusion-2-1", render_size=1024,
+             texture_size=1024, seed=42, depth_tol=0.01, no_refine=False)
+    o.update(overrides)
+    return argparse.Namespace(**o)
 
-    inp = Path(args.input).resolve()
-    out_root = Path(args.out).resolve()
-    assets = [inp] if inp.is_file() else sorted(inp.glob(args.pattern))
-    if not assets:
-        sys.exit(f"no assets found in {inp} with pattern {args.pattern}")
+
+def predict(todo, args):
+    """SuperMat on every (name, input .glb path, output folder) of todo, stage by stage, so that only one network is
+    loaded at a time. Stages already done are skipped (resume); a failing input gets error.txt and is skipped."""
     sm = SuperMat(args.sm_dir, args.ckpt_dir, args.base_model, args.seed)
-    todo = []
-    for path in assets:
-        name = path.stem if inp.is_file() else str(path.relative_to(inp).with_suffix("")).replace(os.sep, "__")
-        out_dir = out_root / name
-        if (out_dir / "meta.json").exists() and not args.overwrite:
-            print(f"skip {name} (done)")
-            continue
-        out_dir.mkdir(parents=True, exist_ok=True)
-        (out_dir / "error.txt").unlink(missing_ok=True)
-        todo.append((name, path, out_dir))
-
     t0 = time.time()
     stages = [("project", "mv")] + ([] if args.no_refine else [("bc", "bc"), ("rm", "rm")])
     for stage, net in stages:
@@ -301,7 +278,3 @@ def main():
             print(f"FAILED finalize {name}: {type(e).__name__}: {e}", flush=True)
             (out_dir / "error.txt").write_text(traceback.format_exc())
     print(f"done: {len(todo)} assets, {per_asset:.1f} s per asset", flush=True)
-
-
-if __name__ == "__main__":
-    main()

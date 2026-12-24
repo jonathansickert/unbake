@@ -4,26 +4,18 @@ layout of a prediction; its base color, geometry and UV layout stay unchanged.
 
 Per input, the saved per-view predictions are fused per texel of every material, with the cos^2 weighting and depth
 test of supermat_views.fuse. Texels no view sees take the nearest seen texel of the same texture. The
-metallicRoughness texture of every base prediction is replaced. The script stops at the first input with a missing
-prediction.
-
-    python -m unbake.method.roughness_metallic --data data/objaverse --predictions output/predictions \
-        --prior-run output/predictions/supermat_sv16 --variants unbake=abl_const_rm ...
+metallicRoughness texture of the base prediction is replaced.
 """
-import argparse
 import os
-import time
 
 import numpy as np
 import torch
 from PIL import Image
 from scipy import ndimage
 
-from unbake.dataset import UnbakeDataset
 from unbake.gltf import Glb
 from unbake.materials import texture_size
-from unbake.method.supermat_views import CHANNELS, fuse, supermat_sv_views
-from unbake.predictions import PREDICTION_FILE, input_name
+from unbake.pipeline.supermat_views import CHANNELS, fuse, supermat_sv_views
 from unbake.uv import TrellisFrame, texels
 
 
@@ -53,6 +45,7 @@ def fused_maps(pred: Glb, baked_path: str, prior_dir: str):
 
 
 def write(base_path, maps, out_path):
+    """The base prediction with the fused roughness / metallic (from fused_maps), saved to out_path."""
     g = Glb(base_path)
     u8 = lambda x: (np.clip(x, 0, 1) * 255 + 0.5).astype(np.uint8)
     for material, m in maps.items():
@@ -63,30 +56,3 @@ def write(base_path, maps, out_path):
         g.set_pbr_textures(material, base, mr)
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     g.save(out_path)
-
-
-def main():
-    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--data", required=True, help="dataset root")
-    ap.add_argument("--predictions", required=True, help="folder with the base prediction folders")
-    ap.add_argument("--prior-run", required=True, help="supermat_views output: <input>/supermat_sv_pred")
-    ap.add_argument("--variants", nargs="+", required=True, help="out_folder=base_folder pairs, below --predictions")
-    args = ap.parse_args()
-    variants = dict(v.split("=", 1) for v in args.variants)
-    dataset = UnbakeDataset(args.data)
-    todo = [(item, l) for item in dataset for l in item.lightings]
-    start = time.time()
-    for n, (item, lighting) in enumerate(todo):
-        name = input_name(item, lighting)
-        outs = {v: os.path.join(args.predictions, v, name, PREDICTION_FILE) for v in variants}
-        if all(os.path.isfile(p) for p in outs.values()):
-            continue
-        ref = os.path.join(args.predictions, next(iter(variants.values())), name, PREDICTION_FILE)
-        maps = fused_maps(Glb(ref), lighting.baked_path, os.path.join(args.prior_run, name))
-        for v, base in variants.items():
-            write(os.path.join(args.predictions, base, name, PREDICTION_FILE), maps, outs[v])
-        print(f"[{n + 1}/{len(todo)}] {name[:8]} {lighting.name} ({time.time() - start:.0f}s)", flush=True)
-
-
-if __name__ == "__main__":
-    main()
