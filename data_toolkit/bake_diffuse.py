@@ -209,7 +209,8 @@ def load_asset(path):
     """Import a glb and select its bakeable meshes (UVs, only Principled materials).
     Returns (meshes, materials sorted by name)."""
     bpy.ops.import_scene.gltf(filepath=path)
-    meshes = [o for o in scene.objects if o.type == 'MESH' and o.data.uv_layers]
+    # faceless meshes (points / lines) can't be baked; check_object (trimesh) skips them too
+    meshes = [o for o in scene.objects if o.type == 'MESH' and o.data.uv_layers and o.data.polygons]
     mats = {s.material for o in meshes for s in o.material_slots
             if s.material and s.material.use_nodes
             and any(n.type == 'BSDF_PRINCIPLED' for n in s.material.node_tree.nodes)}
