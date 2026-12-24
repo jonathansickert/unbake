@@ -201,7 +201,16 @@ def preflight(args):
     print("upload and verification work")
 
 
+def skip_variants(args):
+    """--skip: scored variants left out of this run (not predicted, not uploaded, not in the statistics)."""
+    bad = set(args.skip) - set(SCORED) | set(args.skip) & {REFERENCE, *(a for a, _ in PRIMARY)}
+    assert not bad, f"cannot skip {sorted(bad)}: not a scored variant, or needed by the primary tests"
+    for v in args.skip:
+        SCORED.pop(v)
+
+
 def archive(args):
+    skip_variants(args)
     batch = Path(args.batch).resolve()
     marker = batch / MARKER
     assert marker.is_file(), f"{batch} is not a batch of this run"
@@ -212,6 +221,7 @@ def archive(args):
     assert pred.is_dir() and not pred.is_symlink(), f"no {pred} (already wiped?)"
 
     unknown = {p.name for p in pred.iterdir()} - {*SCORED, *RAW, *INTERMEDIATE}
+    assert not unknown & set(args.skip), f"{sorted(unknown & set(args.skip))} exist but are skipped: drop --skip"
     assert not unknown, f"unexpected in {pred}: {sorted(unknown)}. They would be deleted without upload; move them first."
 
     inputs = [f"{d.name}__{m['name']}" for d in sorted((batch / "data").iterdir()) for m in json.load(open(d / "meta.json"))]
@@ -249,7 +259,7 @@ def archive(args):
         folders.append(dst)
     problems, manifest = verify(hub, args.repo, local, folders)
     assert not problems, f"NOT WIPED. {len(problems)} files are not on the Hub as they are here, e.g. {problems[:3]}"
-    receipt = {"repo": args.repo, "batch": f"{set_name}/{name}", "commits": commits, "failed": sorted(failed & set(absent)),
+    receipt = {"repo": args.repo, "batch": f"{set_name}/{name}", "commits": commits, "failed": sorted(failed & set(absent)), "skipped": sorted(args.skip),
                "bytes": sum(f["size"] for f in manifest.values()), "files": manifest, "wiped": False}
     write_json(top / "receipts" / f"{name}.json", receipt)
     print(f"verified {len(manifest)} files, {receipt['bytes'] / 1e9:.2f} GB")
@@ -273,6 +283,7 @@ def holm(ps):
 def stats(args):
     import numpy as np
     from unbake import paired, per_object
+    skip_variants(args)
     top = Path(args.out).resolve() / args.set
     batches = json.load(open(top / "plan.json"))["batches"]
     uv, relit, si = [], [], []
@@ -297,6 +308,8 @@ def stats(args):
                "relit LPIPS": (relit, lambda r: env_mean(r, "LPIPS"), True), "relit MAE": (relit, lambda r: env_mean(r, "MAE"), True)}
     lines = [f"# {args.set}: {len({k[0] for k in common})} objects, {len(common)} inputs scored for every method "
              f"({len(everything) - len(common)} dropped)", ""]
+    if args.skip:
+        lines += [f"Not run: {', '.join(args.skip)}.", ""]
     for title, keep in [("All objects", common)] + ([("New objects only (never used before)", {k for k in common if k[0] not in known})] if known else []):
         sel = {m: per_object([r for r in recs if key(r) in keep], f) for m, (recs, f, _) in metrics.items()}
         n = len({k[0] for k in keep})
@@ -337,9 +350,11 @@ def main():
     p.add_argument("--batch", required=True); p.add_argument("--repo", required=True)
     p.add_argument("--failed", help="file with lines <variant>/<input>: predictions that could not be made")
     p.add_argument("--wipe", action="store_true"); p.add_argument("--allow-public", action="store_true")
+    p.add_argument("--skip", nargs="+", default=[], help="scored variants not run, e.g. material_anything")
     p = sub.add_parser("stats"); p.set_defaults(run=stats)
     p.add_argument("--set", required=True); p.add_argument("--out", required=True)
     p.add_argument("--old", action="store_true", help="also report without the objects that earlier experiments used")
+    p.add_argument("--skip", nargs="+", default=[], help="the variants skipped in archive")
     args = ap.parse_args()
     args.run(args)
 
