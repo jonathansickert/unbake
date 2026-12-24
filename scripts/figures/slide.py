@@ -5,7 +5,7 @@ label above each tile. One PNG (and PDF) per evaluation env map.
 
     python scripts/figures/slide.py --gt examples/cauldron_pbr.glb \
         --glb "Input as\\nalbedo=examples/cauldron_diffuse.glb:const" "TRELLIS.2=<pred>.glb" "Ours=<pred>.glb" \
-        --out experiments/cauldron_example/figure
+        --out output/figures/cauldron
 
 A ":const" suffix renders the GLB with the input-as-albedo constants (roughness 0.5, metallic 0).
 """
