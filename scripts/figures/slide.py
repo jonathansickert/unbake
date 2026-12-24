@@ -3,9 +3,9 @@ One-row relighting comparison for slides: the ground truth and the given GLBs (s
 in evaluate_relit.py (TRELLIS.2 PBR renderer, held-out view and env map), cropped to the object, on white, with a
 label above each tile. One PNG (and PDF) per evaluation env map.
 
-    python -m unbake.figures.slide --gt examples/cauldron_pbr.glb \
+    python scripts/figures/slide.py --gt examples/cauldron_pbr.glb \
         --glb "Input as\\nalbedo=examples/cauldron_diffuse.glb:const" "TRELLIS.2=<pred>.glb" "Ours=<pred>.glb" \
-        --out experiments/cauldron_example/figure
+        --out output/figures/cauldron
 
 A ":const" suffix renders the GLB with the input-as-albedo constants (roughness 0.5, metallic 0).
 """
@@ -17,12 +17,9 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-from unbake.figures.common import on_white, square_crop
-from unbake.gltf import Glb
-from unbake.predictions import INPUT_AS_ALBEDO_CONSTANTS
-from unbake.render import (ENV_MAP_MEAN_LUMINANCE, EVAL_ENV_MAPS, NUM_VIEWS, held_out_camera, load_envmap,
-                           render_mesh, render_relit)
-from unbake.uv import TrellisFrame
+from figure_utils import on_white, square_crop
+from unbake import (ENV_MAP_MEAN_LUMINANCE, EVAL_ENV_MAPS, Glb, INPUT_AS_ALBEDO_CONSTANTS, NUM_VIEWS, TrellisFrame,
+                    held_out_camera, load_envmap, render_mesh, render_relit)
 
 
 def main():

@@ -5,11 +5,11 @@ with a chrome and a matte ball under that env map above its column. Rendered fro
 evaluation cameras with the evaluation renderer. Renders are cached per input in --out (redo the layout without a
 GPU).
 
-    python -m unbake.figures.teaser --out docs/figures/teaser \
+    python scripts/figures/teaser.py --out docs/figures/teaser \
         --set objaverse=data/objaverse,output/predictions --set dtc=data/dtc,output/dtc/predictions \
         --inputs dtc:TeaPot_B0BZ3CYTK6_PinkLines_TU:2 objaverse:f031ba18
 
-Inputs and sets: see unbake/figures/common.py; --views gives a held-out view per input (default 1).
+Inputs and sets: see scripts/figures/figure_utils.py; --views gives a held-out view per input (default 1).
 """
 import argparse
 import os
@@ -18,7 +18,7 @@ import matplotlib
 import matplotlib.pyplot as plt
 import numpy as np
 
-from unbake.figures.common import OURS, add_set_args, find_input, on_white, parse_sets
+from figure_utils import OURS, add_set_args, find_input, on_white, parse_sets
 
 matplotlib.use("Agg")
 ENV_TITLES = {"ferndale_studio_04_2k": "Studio", "horn-koppe_spring_2k": "Outdoor", "rogland_clear_night_2k": "Night"}
@@ -26,10 +26,10 @@ ENV_TITLES = {"ferndale_studio_04_2k": "Studio", "horn-koppe_spring_2k": "Outdoo
 
 def render_input(inp, view, res):
     import torch
-    from unbake.gltf import Glb
-    from unbake.render import (ENV_MAP_MEAN_LUMINANCE, EVAL_ENV_MAPS, NUM_VIEWS, held_out_cameras, load_envmap,
-                               render_materials, render_mesh, render_relit)
-    from unbake.uv import TrellisFrame
+    from unbake import Glb
+    from unbake import (ENV_MAP_MEAN_LUMINANCE, EVAL_ENV_MAPS, NUM_VIEWS, held_out_cameras, load_envmap,
+                        render_materials, render_mesh, render_relit)
+    from unbake import TrellisFrame
 
     gt, baked = inp.item.ground_truth(), inp.lighting.baked()
     pred = Glb(inp.prediction(OURS)[0])
@@ -52,9 +52,9 @@ def render_input(inp, view, res):
 def render_gt(inp, view, res):
     """Ground-truth asset relit under every eval env map from held-out view `view` (as in the evaluation)."""
     import torch
-    from unbake.render import (ENV_MAP_MEAN_LUMINANCE, EVAL_ENV_MAPS, NUM_VIEWS, held_out_cameras, load_envmap,
-                               render_mesh, render_relit)
-    from unbake.uv import TrellisFrame
+    from unbake import (ENV_MAP_MEAN_LUMINANCE, EVAL_ENV_MAPS, NUM_VIEWS, held_out_cameras, load_envmap, render_mesh,
+                        render_relit)
+    from unbake import TrellisFrame
     gt = inp.item.ground_truth()
     frame = TrellisFrame.of(gt)
     extr, intr = held_out_cameras(NUM_VIEWS)
@@ -72,7 +72,7 @@ def render_probes(envs, view, res=384):
     Returns {env: (chrome, matte)} and the ball mask."""
     import torch
     import trimesh
-    from unbake.render import ENV_MAP_MEAN_LUMINANCE, EVAL_ENV_MAPS, NUM_VIEWS, held_out_cameras, load_envmap, render_relit
+    from unbake import ENV_MAP_MEAN_LUMINANCE, EVAL_ENV_MAPS, NUM_VIEWS, held_out_cameras, load_envmap, render_relit
     from trellis2.representations.mesh import MeshWithPbrMaterial, PbrMaterial
     sphere = trimesh.creation.icosphere(subdivisions=6, radius=0.42)
     v = torch.tensor(sphere.vertices, dtype=torch.float32, device="cuda")

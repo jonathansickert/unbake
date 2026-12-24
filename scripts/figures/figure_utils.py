@@ -16,8 +16,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from unbake.dataset import UnbakeDataset
-from unbake.predictions import INPUT_AS_ALBEDO, INPUT_AS_ALBEDO_CONSTANTS, PREDICTION_FILE, input_name
+from unbake import INPUT_AS_ALBEDO, INPUT_AS_ALBEDO_CONSTANTS, PREDICTION_FILE, UnbakeDataset, input_name
 
 # method folder -> column title (two lines each, so that narrow columns do not overlap), in column order
 METHODS = {
@@ -25,9 +24,9 @@ METHODS = {
     "trellis_unguided_1024": "TRELLIS.2\n",
     "supermat": "SuperMat\n",
     "material_anything": "Material\nAnything",
-    "average": "UnBake\n(ours)",
+    "unbake": "UnBake\n(ours)",
 }
-OURS = "average"
+OURS = "unbake"
 
 
 @dataclass

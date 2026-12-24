@@ -4,11 +4,11 @@ evaluate_relit.py (same seeded renderer, cameras and env maps, smooth normals), 
 Columns: baked input (unlit) | the methods | ground truth. Tiles are cached in <out>_tiles.npz (redo the layout
 without a GPU; --rerender to render again).
 
-    python -m unbake.figures.qualitative --out docs/figures/qualitative.pdf \
+    python scripts/figures/qualitative.py --out docs/figures/qualitative.pdf \
         --set objaverse=data/objaverse,output/predictions --set dtc=data/dtc,output/dtc/predictions \
         --rows objaverse:85e39950 objaverse:733b4416 dtc:Shaver_B0CRDZ7HD3_OceanBlue
 
-Rows and sets: see unbake/figures/common.py. --labels names the row labels per set (default: the set names).
+Rows and sets: see scripts/figures/figure_utils.py. --labels names the row labels per set (default: the set names).
 """
 import argparse
 import json
@@ -20,16 +20,16 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-from unbake.figures.common import (add_set_args, clean_axes, find_input, on_white, parse_sets, save, separator,
+from figure_utils import (add_set_args, clean_axes, find_input, on_white, parse_sets, save, separator,
                                    square_crop, style, column_title)
 
 
 def render_rows(inputs, methods, env, view, res):
     import torch
-    from unbake.gltf import Glb
-    from unbake.render import (ENV_MAP_MEAN_LUMINANCE, EVAL_ENV_MAPS, held_out_camera, load_envmap, render_mesh,
-                               render_relit, render_unlit)
-    from unbake.uv import TrellisFrame
+    from unbake import Glb
+    from unbake import (ENV_MAP_MEAN_LUMINANCE, EVAL_ENV_MAPS, held_out_camera, load_envmap, render_mesh,
+                        render_relit, render_unlit)
+    from unbake import TrellisFrame
 
     env_name = os.path.basename(EVAL_ENV_MAPS[env])[:-4]
     envs = {env_name: load_envmap(EVAL_ENV_MAPS[env], ENV_MAP_MEAN_LUMINANCE)}

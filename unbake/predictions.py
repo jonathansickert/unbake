@@ -5,6 +5,7 @@ baked under one lighting), with the input's geometry and UV layout:
 
     <predictions>/<method folder>/<item id>__<lighting name>/textured.glb   (+ cond.png, meta.json, ...)
 """
+import json
 import os
 from pathlib import Path
 
@@ -49,3 +50,21 @@ def first_complete_lighting(item: DatasetItem, methods: dict) -> Lighting:
         if all(os.path.isfile(locate(item, lighting)[0]) for locate in methods.values()):
             return lighting
     raise ValueError(f"item {item.id}: no lighting condition has predictions of every method")
+
+
+def is_done(out_dir) -> bool:
+    """An input's prediction is complete once its meta.json exists (written last)."""
+    return (Path(out_dir) / "meta.json").exists()
+
+
+def save_prediction(out_dir, glb, meta: dict):
+    """textured.glb and meta.json of one input; meta.json last, so it marks the prediction as done."""
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    glb.save(str(out_dir / PREDICTION_FILE))
+    (out_dir / "meta.json").write_text(json.dumps(meta, indent=2))
+
+
+def shared_inputs(*folders) -> list[str]:
+    """Names of the inputs that every prediction folder has a prediction for."""
+    return sorted(set.intersection(*[{p.parent.name for p in Path(f).glob(f"*/{PREDICTION_FILE}")} for f in folders]))

@@ -1,7 +1,8 @@
-"""The UnBake method: rebake-guided TRELLIS.2 sampling, seed ensemble, de-lighting, SuperMat roughness / metallic
-fusion and the base color blend with SuperMat. The steps, in order:
+"""The UnBake pipeline, one module per step (per-asset functions; the dataset scripts are in scripts/pipeline/,
+the whole pipeline on one asset in main.py):
 
-    sample.py              TRELLIS.2 material samples, guided by the rebake loss (rebake.py, sampling.py)
+    rebake.py              the rebake model: base color x SH shading with visibility, and its loss
+    sampling.py            TRELLIS.2 material samples, guided by the rebake loss
     ensemble.py            mean of the seeds
     delight.py             texture-resolution base color: baked color / fitted shading
     supermat_views.py      SuperMat single-view roughness / metallic on 16 views

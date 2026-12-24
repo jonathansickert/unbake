@@ -5,10 +5,10 @@ ground truth's UV layout (predictions share it; unbake.materials.match_materials
 metallic are grayscale (black = 0, white = 1); texels outside the UV islands are pale blue, so they are not confused
 with 1. Uses the item's material that covers the largest surface area.
 
-    python -m unbake.figures.uv_maps --set objaverse=data/objaverse,output/predictions --input objaverse:85e39950 \
+    python scripts/figures/uv_maps.py --set objaverse=data/objaverse,output/predictions --input objaverse:85e39950 \
         --out docs/figures/uv_maps.pdf
 
-Inputs and sets: see unbake/figures/common.py.
+Inputs and sets: see scripts/figures/figure_utils.py.
 """
 import argparse
 
@@ -17,10 +17,8 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-from unbake.figures.common import add_set_args, find_input, parse_sets, save, style, column_title
-from unbake.gltf import Glb
-from unbake.materials import match_materials, material_maps, texture_size
-from unbake.uv import uv_surface_weights
+from figure_utils import add_set_args, find_input, parse_sets, save, style, column_title
+from unbake import Glb, match_materials, material_maps, texture_size, uv_surface_weights
 
 ROWS = [("base_color", "Base color"), ("roughness", "Roughness"), ("metallic", "Metallic")]
 BACKGROUND = np.array([0.72, 0.83, 0.97])  # outside the UV islands: pale blue, outside the grayscale range

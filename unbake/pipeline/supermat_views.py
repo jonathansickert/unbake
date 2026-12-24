@@ -9,15 +9,8 @@ SuperMat single-view roughness / metallic on 16 views of the baked asset, fused 
      sigma_k; points seen in fewer than 2 views get w = 0.
 
 roughness_metallic.py fuses the saved predictions per texel into the UV layout. The renders are only SuperMat's
-input and are deleted; the predictions (~1 MB per input) are kept:
-
-    <output>/<item id>__<lighting name>/supermat_sv_pred/<view>/{roughness,metallic}.png
-                                       /done
-
-    python -m unbake.method.supermat_views --data data/objaverse --output output/predictions/supermat_sv16 \
-        --sm-dir ../SuperMat --ckpt-dir /tmp/supermat
+input and are deleted; the predictions (~1 MB per input) are kept in <work dir>/supermat_sv_pred/<view>/.
 """
-import argparse
 import os
 import shutil
 from pathlib import Path
@@ -28,8 +21,6 @@ import torch
 import torch.nn.functional as F
 
 from unbake.baselines.common import to_u8
-from unbake.dataset import UnbakeDataset
-from unbake.predictions import input_name
 from unbake.views import EXTENT, c2w_matrix, fibonacci_views, render_ortho, to_view, view_parts
 
 NUM_VIEWS = 16
@@ -125,26 +116,3 @@ def fuse(views, depths, preds, pos, nrm, depth_tol=0.01):
         w = 1 / (1 + (sigma / tau) ** 2)
         value[c], weight[c] = mean, torch.where(ok, w, torch.zeros_like(w))
     return value, weight, nviews
-
-
-def main():
-    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--data", required=True, help="dataset root")
-    ap.add_argument("--output", required=True)
-    ap.add_argument("--sm-dir", required=True, help="clone of https://github.com/hyj542682306/SuperMat")
-    ap.add_argument("--ckpt-dir", required=True, help="folder with supermat.pth (oyiya/SuperMat on Hugging Face)")
-    args = ap.parse_args()
-    model = None  # loaded only if some input still needs it
-    for item in UnbakeDataset(args.data):
-        for lighting in item.lightings:
-            out = Path(args.output) / input_name(item, lighting)
-            if (out / "done").exists():
-                continue
-            model = model or load_supermat_sv(args.sm_dir, args.ckpt_dir)
-            supermat_sv_views(lighting.baked_path, out, model)
-            (out / "done").write_text("ok\n")
-            print(out.name, flush=True)
-
-
-if __name__ == "__main__":
-    main()

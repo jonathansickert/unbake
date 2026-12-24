@@ -5,10 +5,10 @@ Columns: input (baked texture, base color only) | ground truth | methods. Roughn
 (black = 0, white = 1), on a white background. Under each method tile: its MAE against the ground truth on the
 object pixels of that view (best per row in bold).
 
-    python -m unbake.figures.materials --set objaverse=data/objaverse,output/predictions --input objaverse:85e39950 \
+    python scripts/figures/materials.py --set objaverse=data/objaverse,output/predictions --input objaverse:85e39950 \
         --out docs/figures/materials.pdf
 
-Inputs and sets: see unbake/figures/common.py.
+Inputs and sets: see scripts/figures/figure_utils.py.
 """
 import argparse
 
@@ -17,11 +17,9 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-from unbake.figures.common import (add_set_args, clean_axes, find_input, on_white, parse_sets, save, separator,
+from figure_utils import (add_set_args, clean_axes, find_input, on_white, parse_sets, save, separator,
                                    square_crop, style, column_title)
-from unbake.gltf import Glb
-from unbake.render import NUM_VIEWS, held_out_cameras, render_materials
-from unbake.uv import TrellisFrame
+from unbake import Glb, NUM_VIEWS, TrellisFrame, held_out_cameras, render_materials
 
 ROWS = [("base_color", "Base color"), ("roughness", "Roughness"), ("metallic", "Metallic")]
 
