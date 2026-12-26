@@ -210,6 +210,8 @@ def skip_variants(args):
 
 
 def archive(args):
+    if args.only:
+        return archive_variant(args)
     skip_variants(args)
     batch = Path(args.batch).resolve()
     marker = batch / MARKER
@@ -268,6 +270,73 @@ def archive(args):
         for extra in ("cond", "work"):  # caches of this batch
             shutil.rmtree(batch / extra, ignore_errors=True)
         write_json(top / "receipts" / f"{name}.json", {**receipt, "wiped": True})
+        print(f"wiped {pred}")
+
+
+def archive_variant(args):
+    """--only VARIANT: add one scored variant to a batch that is already archived (e.g. a baseline run later).
+    Its predictions are in pred/VARIANT, its scores in eval_VARIANT/ (evaluate.py on that variant alone). The scores
+    are merged into the batch's kept metrics, then predictions and metrics are uploaded, verified and (--wipe) the
+    predictions deleted. Receipt: receipts/<batch>_<variant>.json."""
+    v = args.only
+    assert v in SCORED, f"{v} is not a scored variant"
+    batch = Path(args.batch).resolve()
+    assert (batch / MARKER).is_file(), f"{batch} is not a batch of this run"
+    set_name, name = (batch / MARKER).read_text().strip().split("/")
+    top = batch.parent.parent
+    receipt = json.load(open(top / "receipts" / f"{name}.json"))
+    assert receipt["wiped"], f"{name} is not archived yet: archive it first"
+    pred = batch / "pred"
+    assert pred.is_dir() and {p.name for p in pred.iterdir()} == {v}, f"{pred} must hold only {v}"
+
+    inputs = [f"{d.name}__{m['name']}" for d in sorted((batch / "data").iterdir()) for m in json.load(open(d / "meta.json"))]
+    failed = set(read_ids(args.failed)) if args.failed else set()
+    absent = [f"{v}/{i}" for i in inputs if not (pred / v / i / "textured.glb").is_file()]
+    unexplained = sorted(set(absent) - failed)
+    assert not unexplained, f"{len(unexplained)} predictions missing, e.g. {unexplained[:3]}"
+    method = SCORED[v]
+    want = {(method, i) for i in inputs if f"{v}/{i}" not in absent}
+    new = {m: json.load(open(batch / f"eval_{v}" / m)) for m in METRICS}
+    have = {m: {(r["method"], f"{r['item']}__{r['lighting']}") for r in new[m]["records"]} for m in METRICS[:2]}
+    have[METRICS[2]] = {(k.split("|")[0], "__".join(k.split("|")[1:])) for k in new[METRICS[2]]["scale_invariant"]}
+    for m in METRICS:
+        assert want <= have[m], f"{m} lacks {len(want - have[m])} scores, e.g. {sorted(want - have[m])[:2]}"
+
+    keep = top / "metrics" / name
+    backup = top / "metrics_before" / f"{name}_{v}"
+    if not backup.exists():  # the batch's metrics as archived, before this variant was merged in
+        shutil.copytree(keep, backup)
+    for m in METRICS:
+        old = json.load(open(backup / m))
+        if m == METRICS[2]:
+            old["scale_invariant"] = {k: x for k, x in old["scale_invariant"].items() if k.split("|")[0] != method}
+            old["scale_invariant"].update({k: x for k, x in new[m]["scale_invariant"].items() if k.split("|")[0] == method})
+        else:
+            old["records"] = [r for r in old["records"] if r["method"] != method] + \
+                             [r for r in new[m]["records"] if r["method"] == method]
+            old["methods"] = list(dict.fromkeys([*old.get("methods", []), method]))
+        write_json(keep / m, old)
+
+    hub = api()
+    check_repo(hub, args.repo, args.allow_public)
+    commits, local, folders = [], {}, []
+    for src, dst in ((pred / v, f"{set_name}/predictions/{v}"), (keep, f"{set_name}/metrics/{name}")):
+        files = [p for p in sorted(src.rglob("*")) if p.is_file()]
+        print(f"  {dst}: {len(files)} files, {sum(p.stat().st_size for p in files) / 1e9:.2f} GB", flush=True)
+        commits.append(str(getattr(upload(hub, args.repo, src, dst, f"{set_name} {name}: {v}"), "oid", "")))
+        local.update({f"{dst}/{p.relative_to(src).as_posix()}": p for p in files})
+        folders.append(dst)
+    problems, manifest = verify(hub, args.repo, local, folders)
+    assert not problems, f"NOT WIPED. {len(problems)} files are not on the Hub as they are here, e.g. {problems[:3]}"
+    out = {"repo": args.repo, "batch": f"{set_name}/{name}", "variant": v, "commits": commits,
+           "failed": sorted(failed & set(absent)), "bytes": sum(f["size"] for f in manifest.values()), "files": manifest,
+           "wiped": False}
+    write_json(top / "receipts" / f"{name}_{v}.json", out)
+    print(f"verified {len(manifest)} files, {out['bytes'] / 1e9:.2f} GB")
+    if args.wipe:
+        shutil.rmtree(pred)
+        shutil.rmtree(batch / "work", ignore_errors=True)
+        write_json(top / "receipts" / f"{name}_{v}.json", {**out, "wiped": True})
         print(f"wiped {pred}")
 
 
@@ -351,6 +420,8 @@ def main():
     p.add_argument("--failed", help="file with lines <variant>/<input>: predictions that could not be made")
     p.add_argument("--wipe", action="store_true"); p.add_argument("--allow-public", action="store_true")
     p.add_argument("--skip", nargs="+", default=[], help="scored variants not run, e.g. material_anything")
+    p.add_argument("--only", help="add this one variant to an already archived batch (predictions in pred/<variant>, "
+                                  "scores in eval_<variant>/)")
     p = sub.add_parser("stats"); p.set_defaults(run=stats)
     p.add_argument("--set", required=True); p.add_argument("--out", required=True)
     p.add_argument("--old", action="store_true", help="also report without the objects that earlier experiments used")
