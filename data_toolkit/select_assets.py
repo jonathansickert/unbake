@@ -5,6 +5,7 @@ Downloads candidates in random order to a temporary folder and keeps only those 
   - at most CHECKS.max_materials PBR materials (one texture set and UV layout each),
   - non-constant base color, roughness and metallic textures,
   - clean UVs: present, with no face outside [0, 1], degenerate or overlapping another face,
+  - geometry the evaluation can read: triangles only, no skinning, no coincident duplicate faces,
   - a license that allows commercial use and derivatives (no NC / ND).
 Accepted objects (sha256, source, license, check statistics) are appended to the list; the meshes are
 deleted. Every checked object is recorded in data_toolkit/checked_assets.json (sha256 -> rejection reason,
@@ -17,10 +18,12 @@ import os
 import json
 import argparse
 import shutil
+import struct
 import tempfile
 from types import SimpleNamespace
 import numpy as np
 import trimesh
+from scipy.spatial import cKDTree
 from tqdm import tqdm
 import objaverse.xl as oxl
 
@@ -85,14 +88,44 @@ def uv_stats(uv, faces, resolution=512):
     return float(out_of_range.mean()), float(degenerate.mean()), float(overlap)
 
 
+def gltf_json(path):
+    """The JSON chunk of a .glb file (None for other formats)."""
+    with open(path, 'rb') as f:
+        header = f.read(20)
+        if header[:4] != b'glTF':
+            return None
+        return json.loads(f.read(struct.unpack('<I', header[12:16])[0]))
+
+
+def duplicate_faces(meshes, tol=1e-5):
+    """Number of faces whose corners coincide (within tol x bounding-box diagonal) with another face's."""
+    tri = np.concatenate([np.asarray(m.vertices)[np.asarray(m.faces)] for m in meshes])   # (F, 3, 3)
+    diag = np.linalg.norm(np.ptp(tri.reshape(-1, 3), axis=0))
+    pairs = cKDTree(tri.mean(axis=1)).query_pairs(tol * diag, output_type='ndarray')
+    if len(pairs) == 0:
+        return 0
+    dist = np.linalg.norm(tri[pairs[:, 0], :, None] - tri[pairs[:, 1], None], axis=-1)   # (P, 3, 3)
+    return int((dist.min(axis=-1).max(axis=-1) < tol * diag).sum())
+
+
 def check_object(path, opt):
     """Returns (passed, record) for a downloaded object."""
     record = {'reason': None}
     try:
         scene = trimesh.load(path, force='scene', process=False)
+        gltf = gltf_json(path)
     except Exception as e:
         record['reason'] = f'load failed: {e}'
         return False, record
+
+    # The evaluation (unbake.gltf_io) reads triangles only and ignores skinning, and trimesh hides both
+    if gltf is not None:
+        if gltf.get('skins'):
+            record['reason'] = 'skinned mesh'
+            return False, record
+        if any(p.get('mode', 4) != 4 for m in gltf.get('meshes', []) for p in m['primitives']):
+            record['reason'] = 'non-triangle primitives'
+            return False, record
 
     meshes = [g for g in scene.geometry.values() if isinstance(g, trimesh.Trimesh) and len(g.faces) > 0]
     if len(meshes) == 0:
@@ -100,6 +133,11 @@ def check_object(path, opt):
         return False, record
     num_faces = sum(len(m.faces) for m in meshes)
     record['num_faces'] = num_faces
+    # coincident faces (e.g. a liquid inside its glass) make the evaluation's face matching ambiguous
+    world = [g for g in scene.dump(concatenate=False) if isinstance(g, trimesh.Trimesh) and len(g.faces) > 0]
+    if duplicate_faces(world) > 0:
+        record['reason'] = 'duplicate faces'
+        return False, record
 
     # Group meshes by material: UVs only need to be non-overlapping within one texture.
     groups = {}

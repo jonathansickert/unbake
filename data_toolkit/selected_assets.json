@@ -132,17 +132,6 @@
   "metallic_std": 0.3420197665691376
  },
  {
-  "sha256": "f031ba1896e34a2501c3056a015ea312f335ea03644bcdd912b454654e5d7307",
-  "file_identifier": "https://sketchfab.com/3d-models/2dfa849756dc45f2bf6c6b2d8100905a",
-  "source": "sketchfab",
-  "license": "Creative Commons - Attribution",
-  "num_faces": 159580,
-  "num_materials": 1,
-  "albedo_std": 0.07398740947246552,
-  "roughness_std": 0.05988661199808121,
-  "metallic_std": 0.032430943101644516
- },
- {
   "sha256": "97dd0d215fd4469681c3a5cb51cf453e3385f8c8e2c1496822a534949542d639",
   "file_identifier": "https://sketchfab.com/3d-models/e5c453d0a2e54ed2aea9486f63731177",
   "source": "sketchfab",
@@ -759,17 +748,6 @@
   "metallic_std": 0.32186296582221985
  },
  {
-  "sha256": "a216d13d44ea6a7b1479bd75be0d2e321ad35ce6c5dde61efb39663b4ea60038",
-  "file_identifier": "https://sketchfab.com/3d-models/2e5fd8ef535642d9b8b91c758e9d2e84",
-  "source": "sketchfab",
-  "license": "Creative Commons - Attribution",
-  "num_faces": 334644,
-  "num_materials": 1,
-  "albedo_std": 0.17965620756149292,
-  "roughness_std": 0.19323505461215973,
-  "metallic_std": 0.05616212636232376
- },
- {
   "sha256": "abd38b6bb4b433bf914c8530a9a470e119ece9d18ef54913ff88d60747d09b72",
   "file_identifier": "https://sketchfab.com/3d-models/95d4240ddb30425ea7b963d6323aec57",
   "source": "sketchfab",
@@ -856,17 +834,6 @@
   "albedo_std": 0.1321699023246765,
   "roughness_std": 0.2853376865386963,
   "metallic_std": 0.3241603374481201
- },
- {
-  "sha256": "f5cfa7f78fb825d6a7fe02a41f32a3046582974b75ce294bef39640556b41dc1",
-  "file_identifier": "https://sketchfab.com/3d-models/7223f972a1b44194abdc8f84b896086d",
-  "source": "sketchfab",
-  "license": "Creative Commons - Attribution",
-  "num_faces": 4324,
-  "num_materials": 1,
-  "albedo_std": 0.35389062762260437,
-  "roughness_std": 0.21021325886249542,
-  "metallic_std": 0.31486448645591736
  },
  {
   "sha256": "d11c4cecfecd08a86c8bc617a2daa19f8c92c56d9982f2e8b06a589a6e2b7b1a",
@@ -1045,17 +1012,6 @@
   "metallic_std": 0.4747118353843689
  },
  {
-  "sha256": "ccfd2154e5c18a8974629b2e2dc9826de9b2990477a459bff63341117eda6bde",
-  "file_identifier": "https://sketchfab.com/3d-models/80a9943d764e44e5bf128b5bda8905f8",
-  "source": "sketchfab",
-  "license": "Creative Commons - Attribution",
-  "num_faces": 4156,
-  "num_materials": 2,
-  "albedo_std": 0.2029956877231598,
-  "roughness_std": 0.20481358468532562,
-  "metallic_std": 0.409498006105423
- },
- {
   "sha256": "179ba0435f5d0d099607b20c7c0e76c4e4ac37c2c37b7e81f5466232b33b9956",
   "file_identifier": "https://sketchfab.com/3d-models/ec37accaa6dc4f8688e1a752e0b80d6f",
   "source": "sketchfab",
@@ -1065,17 +1021,6 @@
   "albedo_std": 0.16190595924854279,
   "roughness_std": 0.04237851873040199,
   "metallic_std": 0.2762014865875244
- },
- {
-  "sha256": "5278790459212e2006fcab8df9a8fd41d95bbfda3ffd79a60f9c4f8144b87948",
-  "file_identifier": "https://sketchfab.com/3d-models/cebb454722b44e5ea2c93793d1d30cae",
-  "source": "sketchfab",
-  "license": "Creative Commons - Attribution",
-  "num_faces": 10370,
-  "num_materials": 4,
-  "albedo_std": 0.09719447046518326,
-  "roughness_std": 0.08897240459918976,
-  "metallic_std": 0.029082145541906357
  },
  {
   "sha256": "492a4982d72b3af750ea467409d8c2ac125e3e0febb06330d8c6e63345985235",
@@ -1142,17 +1087,6 @@
   "albedo_std": 0.047317568212747574,
   "roughness_std": 0.0748961865901947,
   "metallic_std": 0.06195458024740219
- },
- {
-  "sha256": "bee50f8bc0d9e3bb4ab475a969b908fe549fb43f6d10e9560124e5f761e22f0f",
-  "file_identifier": "https://sketchfab.com/3d-models/22eb52b9ec594157a1a28f22315dfbb8",
-  "source": "sketchfab",
-  "license": "Creative Commons - Attribution - Share Alike",
-  "num_faces": 1430,
-  "num_materials": 1,
-  "albedo_std": 0.2891871929168701,
-  "roughness_std": 0.23000715672969818,
-  "metallic_std": 0.20455701649188995
  },
  {
   "sha256": "9825a9093d8d6fd9d89dd01b7ed0a79dbbc059617e0efadacf9a56bb2fd86fe0",
