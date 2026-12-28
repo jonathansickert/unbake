@@ -209,6 +209,7 @@ __marimo__/
 # ObjaverseXL downloads
 objaverse_cache/
 data/
+/data
 output/
 baked_env/
 .DS_Store
