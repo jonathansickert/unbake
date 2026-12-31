@@ -39,13 +39,11 @@ Lower is better for MAE and LPIPS, higher for PSNR and SSIM.
 | input as albedo | 0.1822 | 0.1417 | 0.2118 | 0.3824 | 16.53 | 0.7865 | 0.0472 |
 | TRELLIS.2 (unguided, 1024) | 0.1394 | 0.0926 | 0.4391 | 0.4073 | 15.11 | 0.6312 | 0.0707 |
 | SuperMat | 0.1262 | 0.0767 | 0.2255 | 0.3189 | 18.00 | 0.7736 | 0.0498 |
-| Material Anything † | 0.1726 | 0.1047 | 0.2614 | 0.5039 | 15.09 | 0.6704 | 0.0656 |
+| Material Anything | 0.1807 | 0.1092 | 0.2673 | 0.5095 | 14.76 | 0.6632 | 0.0698 |
 | `supermat_fused_rm` | 0.1262 | 0.0767 | **0.1991** | **0.3076** | 18.29 | 0.7885 | 0.0473 |
 | `unbake_unguided` | 0.1146 | 0.0662 | **0.1991** | **0.3076** | 18.86 | 0.8179 | 0.0409 |
 | `unbake_no_blend` | 0.1197 | 0.0725 | **0.1991** | **0.3076** | 18.56 | 0.8173 | 0.0417 |
 | **`unbake`** | **0.1100** | **0.0626** | **0.1991** | **0.3076** | **19.04** | **0.8272** | **0.0390** |
-
-† Over the 98 objects Material Anything could process (392 inputs); every other row is over all 100 (see below).
 
 ### Primary tests
 
@@ -71,19 +69,15 @@ not significant there (Holm p = 0.14).
 
 ### Material Anything
 
-Material Anything was run after the main run on the same 400 inputs and scored the same way. It failed on 8 inputs:
-all 4 bakes of 2 objects (730e8ae49ecd, 93bf472ffcbe), on every attempt, including a separate retry with the same code
-and settings. Both objects are completely flat (730e8ae49ecd is a single square of 2 triangles, 93bf472ffcbe is 928
-triangles in one plane). Material Anything first renders the mesh from directions along the mesh's own principal axes;
-for a flat mesh one of them is edge-on and sees no surface, and its renderer crashes on the empty depth map. All other
-methods handled both objects. Material Anything is therefore scored on the remaining 98 objects, while the primary
-tests and all other rows keep all 100.
+Material Anything was run after the main run on the same 400 inputs and scored the same way. On 2 objects
+(730e8ae49ecd and 93bf472ffcbe, all 4 bakes each) it was run with a small patch: both objects are completely flat, so one
+of the views Material Anything renders along the mesh's principal axes sees no surface, and unpatched it crashes on the
+empty depth map; the patch skips the views that see no surface (owner's decision).
 
-On the 98 shared objects, paired against `unbake` (uncorrected), it is worse on every metric: base color MAE +0.065
-(p = 4e-15), si3 +0.045, roughness MAE +0.063, metallic MAE +0.196 (p = 3e-10), relit PSNR −4.09 dB (p = 2e-17), SSIM
-−0.160, LPIPS +0.028. It beats input as albedo on base color (MAE 0.173 vs 0.182, si3 0.105 vs 0.142) but falls below it
-on roughness, metallic and every relit metric; metallic is its weakest map. On the new objects (74 for Material
-Anything) the picture is the same.
+Over all 100 objects, paired against `unbake` (uncorrected), it is worse on every metric: base color MAE +0.064
+(p = 2e-15), si3 +0.045, roughness MAE +0.064, metallic MAE +0.201 (p = 1e-10), relit PSNR −4.06 dB (p = 9e-18), SSIM
+−0.159, LPIPS +0.027. It beats input as albedo on base color (MAE 0.181 vs 0.182, si3 0.109 vs 0.142) but falls below it
+on roughness, metallic and every relit metric; metallic is its weakest map. On the 75 new objects the picture is the same.
 
 ### Data, deviations and compute
 
@@ -101,8 +95,8 @@ Anything) the picture is the same.
 - **Interim results were looked at** 4 times during the main run on the owner's request; nothing was changed.
 - **Compute.** Main run: about 30 GPU hours of logged steps (guided sampling 15.4 h, unguided 6.2 h, SuperMat 2.1 h,
   SuperMat views 1.7 h, evaluation 2.8 h, the rest 1.7 h), plus 1.2 h archiving, 0.8 h smoke test and about 2 h of
-  steps cut short by 6 pod restarts. Material Anything: about 46 GPU hours (6.9 min per prediction, plus setup and
-  evaluation) and about 15 GB of VRAM.
+  steps cut short by 6 pod restarts. Material Anything: about 47 GPU hours (6.9 min per prediction, plus setup and
+  evaluation, including the patched rerun of the 2 flat objects) and about 15 GB of VRAM.
 
 ## DTC
 
@@ -120,12 +114,13 @@ Results, deviations and compute follow when all batches are done.
 ## Predictions
 
 All predictions and per-batch metrics are archived in the private Hugging Face dataset `JonathanSickert/unbake-preds`,
-every file verified by size and hash after upload. Objaverse: 47,953 files (18.44 GB) for the main run and 3,505 files
-(2.25 GB) for Material Anything, plus a 1,019-file smoke test on 2 development objects. DTC: added batch by batch.
+every file verified by size and hash after upload. Objaverse: 47,953 files (18.44 GB) for the main run and 3,553 files
+(2.28 GB) for Material Anything, plus a 1,019-file smoke test on 2 development objects. DTC: added batch by batch.
 
 ## Versions
 
-- Code: commit f9b2f33 for the main runs, 9215849 for Material Anything, 555de1a for the Objaverse statistics; the
+- Code: commit f9b2f33 for the main runs, 9215849 for Material Anything (c77bab2 for archiving the patched rerun), 555de1a for the
+  Objaverse statistics; the
   DTC data handling (selection from the Hub, per-batch download) is in 17b4919 and c011c96.
 - Dataset `JonathanSickert/unbake`. Objaverse: 3ef044ef1c6a0f9063cd2b7cb54a3daf2765b5cc (94 objects),
   6217c0cefd6f13a933ab2fe2fcccdcaddb978b67 (4 replacements) and ea335d9686f07cd57cb988d2241c108319116b37 (2 replacements);
