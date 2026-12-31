@@ -289,7 +289,7 @@ def skip_variants(args):
 
 def archive(args):
     if args.only:
-        return archive_variant(args)
+        return archive_rerun(args) if args.rerun_failed else archive_variant(args)
     skip_variants(args)
     batch = Path(args.batch).resolve()
     marker = batch / MARKER
@@ -349,6 +349,80 @@ def archive(args):
             shutil.rmtree(batch / extra, ignore_errors=True)
         write_json(top / "receipts" / f"{name}.json", {**receipt, "wiped": True})
         print(f"wiped {pred}")
+
+
+def archive_rerun(args):
+    """--only VARIANT --rerun-failed: add predictions of a variant that is already archived for inputs it had failed
+    on (e.g. a rerun with a fixed baseline). pred/VARIANT holds only those reruns, eval_VARIANT_rerun/ their scores.
+    The scores are added to the batch's kept metrics for exactly these inputs; each rerun folder replaces the
+    error-only folder on the Hub. Receipt: receipts/<batch>_<variant>_rerun.json (the earlier receipt is kept)."""
+    from huggingface_hub import CommitOperationAdd, CommitOperationDelete
+    v = args.only
+    batch = Path(args.batch).resolve()
+    assert (batch / MARKER).is_file(), f"{batch} is not a batch of this run"
+    set_name, name = (batch / MARKER).read_text().strip().split("/")
+    top = batch.parent.parent
+    first = json.load(open(top / "receipts" / f"{name}_{v}.json"))
+    assert first["wiped"], f"{v} of {name} is not archived yet"
+    failed_before = {f.split("/", 1)[1] for f in first["failed"]}
+    pred = batch / "pred" / v
+    reruns = sorted(p.name for p in pred.iterdir() if p.is_dir())
+    assert set(reruns) <= failed_before, f"not failed before: {sorted(set(reruns) - failed_before)}"
+    done = [i for i in reruns if (pred / i / "textured.glb").is_file()]
+    still = sorted(failed_before - set(done))
+    method = SCORED[v]
+    key = lambda r: (r["method"], f"{r['item']}__{r['lighting']}")
+    new = {m: json.load(open(batch / f"eval_{v}_rerun" / m)) for m in METRICS}
+    want = {(method, i) for i in done}
+    for m in METRICS[:2]:
+        assert want <= {key(r) for r in new[m]["records"]}, f"{m} lacks scores of the reruns"
+    keep = top / "metrics" / name
+    backup = top / "metrics_before" / f"{name}_{v}_rerun"
+    if not backup.exists():
+        shutil.copytree(keep, backup)
+    for m in METRICS:
+        old = json.load(open(backup / m))
+        if m == METRICS[2]:
+            add = {k: x for k, x in new[m]["scale_invariant"].items()
+                   if (k.split("|")[0], "__".join(k.split("|")[1:])) in want}
+            assert not set(add) & set(old["scale_invariant"]), "a rerun input already has scores"
+            old["scale_invariant"].update(add)
+        else:
+            add = [r for r in new[m]["records"] if key(r) in want]
+            assert not {key(r) for r in add} & {key(r) for r in old["records"]}, "a rerun input already has scores"
+            old["records"] += add
+        write_json(keep / m, old)
+
+    hub = api()
+    check_repo(hub, args.repo, args.allow_public)
+    remote = [f for f in hub.list_repo_files(args.repo, repo_type="dataset")]
+    commits, local = [], {}
+    for i in done:  # replace the error-only folder of each input
+        dst = f"{set_name}/predictions/{v}/{i}"
+        files = [p for p in sorted((pred / i).rglob("*")) if p.is_file()]
+        ops = [CommitOperationDelete(path_in_repo=f) for f in remote if f.startswith(dst + "/")]
+        ops += [CommitOperationAdd(path_in_repo=f"{dst}/{p.relative_to(pred / i).as_posix()}", path_or_fileobj=str(p)) for p in files]
+        commits.append(hub.create_commit(args.repo, repo_type="dataset", operations=ops,
+                                         commit_message=f"{set_name} {name}: {v} rerun of {i}").oid)
+        local.update({f"{dst}/{p.relative_to(pred / i).as_posix()}": p for p in files})
+    mdst = f"{set_name}/metrics/{name}"
+    commits.append(str(getattr(upload(hub, args.repo, keep, mdst, f"{set_name} {name}: {v} reruns scored"), "oid", "")))
+    local.update({f"{mdst}/{p.name}": p for p in keep.iterdir() if p.is_file()})
+    problems, manifest = verify(hub, args.repo, local, [f"{set_name}/predictions/{v}/{i}" for i in done] + [mdst])
+    assert not problems, f"NOT WIPED. {len(problems)} files are not on the Hub as they are here, e.g. {problems[:3]}"
+    extra = [f for f in hub.list_repo_files(args.repo, repo_type="dataset")
+             if any(f.startswith(f"{set_name}/predictions/{v}/{i}/") for i in done) and f not in local]
+    assert not extra, f"stale files left on the Hub: {extra[:3]}"
+    out = {"repo": args.repo, "batch": f"{set_name}/{name}", "variant": v, "rerun_of": first["failed"], "note": args.note,
+           "done": [f"{v}/{i}" for i in done], "still_failed": [f"{v}/{i}" for i in still], "commits": commits,
+           "bytes": sum(f["size"] for f in manifest.values()), "files": manifest, "wiped": False}
+    write_json(top / "receipts" / f"{name}_{v}_rerun.json", out)
+    print(f"{len(done)} reruns added, {len(still)} still failed; verified {len(manifest)} files")
+    if args.wipe:
+        shutil.rmtree(batch / "pred")
+        shutil.rmtree(batch / "work", ignore_errors=True)
+        write_json(top / "receipts" / f"{name}_{v}_rerun.json", {**out, "wiped": True})
+        print(f"wiped {batch / 'pred'}")
 
 
 def archive_variant(args):
@@ -517,6 +591,9 @@ def main():
     p.add_argument("--skip", nargs="+", default=[], help="scored variants not run, e.g. material_anything")
     p.add_argument("--only", help="add this one variant to an already archived batch (predictions in pred/<variant>, "
                                   "scores in eval_<variant>/)")
+    p.add_argument("--rerun-failed", action="store_true", help="with --only: add reruns of inputs that failed "
+                   "(predictions in pred/<variant>, scores in eval_<variant>_rerun/)")
+    p.add_argument("--note", default="", help="with --rerun-failed: what changed, kept in the receipt")
     p = sub.add_parser("stats"); p.set_defaults(run=stats)
     p.add_argument("--set", required=True); p.add_argument("--out", required=True)
     p.add_argument("--old", action="store_true", help="also report without the objects that earlier experiments used")
