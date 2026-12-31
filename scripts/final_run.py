@@ -364,9 +364,12 @@ def stats(args):
         for k, v in d["scale_invariant"].items():
             m, item, light = k.split("|")
             si.append({"method": m, "item": item, "lighting": light, **v})
+    bad = set(args.partial) - set(SCORED) | set(args.partial) & {REFERENCE, *(a for a, _ in PRIMARY)}
+    assert not bad, f"cannot mark {sorted(bad)} partial: not a scored variant, or needed by the primary tests"
+    partial = {SCORED[v] for v in args.partial}  # failed on some inputs: scored on what they have, outside the common set
     names = [BASELINE, *SCORED.values()]
     key = lambda r: (r["item"], r["lighting"])
-    common = set.intersection(*[{key(r) for r in uv if r["method"] == n} for n in names])
+    common = set.intersection(*[{key(r) for r in uv if r["method"] == n} for n in names if n not in partial])
     everything = {key(r) for r in uv}
     known = {i for i in {k[0] for k in common} if any(i.startswith(o) for o in OLD)} if args.old else set()
     env_mean = lambda r, k: float(np.mean([e[k] for e in r["relit"].values()]))
@@ -384,8 +387,18 @@ def stats(args):
         n = len({k[0] for k in keep})
         lines += [f"## {title} (n = {n})", "", "| Method | " + " | ".join(metrics) + " |", "|---" * (len(metrics) + 1) + "|"]
         for name in names:
-            lines.append(f"| {name} | " + " | ".join(
+            lines.append(f"| {name}{' †' if name in partial else ''} | " + " | ".join(
                 f"{np.mean(list(sel[m][name].values())):.{2 if m == 'relit PSNR' else 4}f}" for m in metrics) + " |")
+        for name in sorted(partial):
+            have = [r for r in uv if r["method"] == name and key(r) in keep]
+            objs = {i for i, _ in keep}
+            gone = sorted(objs - {r["item"] for r in have})
+            some = sorted({r["item"] for r in have if any(k not in {key(x) for x in have} for k in keep if k[0] == r["item"])})
+            lines += ["", f"† {name}: scored on the {n - len(gone)} of {n} objects it has ({len(have)} of {len(keep)} inputs; "
+                          f"it failed on all inputs of {len(gone)} object{'' if len(gone) == 1 else 's'}: {', '.join(i[:12] for i in gone) or 'none'}"
+                          + (f"; on some inputs of {', '.join(i[:12] for i in some)}" if some else "")
+                          + "). The other rows use all objects; its paired differences below use the objects it shares "
+                            f"with `{REFERENCE}`."]
         tests = [(a, b, m) for a, b in PRIMARY for m in ("BC MAE", "relit PSNR")]
         res = [paired(sel[m], a, b, metrics[m][2]) for a, b, m in tests]
         lines += ["", f"Primary tests, difference = method minus `{REFERENCE}` (positive MAE / negative PSNR: `{REFERENCE}` is better)", "",
@@ -397,7 +410,7 @@ def stats(args):
         for name in names:
             if name != REFERENCE:
                 rs = [paired(sel[m], name, REFERENCE, metrics[m][2]) for m in metrics]
-                lines.append(f"| {name} | " + " | ".join(f"{r['diff']:+.4f} (p={r['p']:.2g})" for r in rs) + " |")
+                lines.append(f"| {name}{' †' if name in partial else ''} | " + " | ".join(f"{r['diff']:+.4f} (p={r['p']:.2g})" for r in rs) + " |")
         lines.append("")
     (top / "STATS.md").write_text("\n".join(lines))
     print("\n".join(lines))
@@ -426,6 +439,8 @@ def main():
     p.add_argument("--set", required=True); p.add_argument("--out", required=True)
     p.add_argument("--old", action="store_true", help="also report without the objects that earlier experiments used")
     p.add_argument("--skip", nargs="+", default=[], help="the variants skipped in archive")
+    p.add_argument("--partial", nargs="+", default=[], help="variants that failed on some inputs (e.g. material_anything): "
+                   "scored on the objects they have and marked †; the common input set ignores them")
     args = ap.parse_args()
     args.run(args)
 
