@@ -1,15 +1,38 @@
-# UnBake final run: Objaverse (100 evaluation objects, 400 inputs)
+# UnBake final run
 
-**Does UnBake add anything to SuperMat? Confirmed.** `unbake` beats `supermat_fused_rm` (the same roughness/metallic,
-SuperMat's base color) on base color MAE by 0.016 and on relit PSNR by 0.74 dB (Holm p = 4e-9 and 3e-8, n = 100
-objects). **Does the guidance matter? Confirmed.** `unbake` beats `unbake_unguided` on base color MAE by 0.0046
-(Holm p = 3e-6) and on relit PSNR by 0.18 dB (Holm p = 0.01). The 75 objects never used in earlier experiments point
-the same way. Material Anything, a secondary baseline outside these tests, is far behind `unbake` on every metric.
+The frozen method, its baselines and ablations on two evaluation sets: **Objaverse** (100 objects, done) and **DTC**
+(100 objects, running). Full tables are in the statistics file next to this report.
 
-## Results
+## Summary
 
-Each object is one unit: its 4 bakes are averaged first. Lower is better for MAE and LPIPS, higher for PSNR and SSIM;
-"si3" is the base color MAE after a per-channel scale fit, i.e. with overall brightness corrected.
+**Objaverse.** **Does UnBake add anything to SuperMat? Confirmed.** `unbake` beats `supermat_fused_rm` (the same
+roughness/metallic, SuperMat's base color) on base color MAE by 0.016 and on relit PSNR by 0.74 dB (Holm p = 4e-9 and
+3e-8, n = 100 objects). **Does the guidance matter? Confirmed.** `unbake` beats `unbake_unguided` on base color MAE by
+0.0046 (Holm p = 3e-6) and on relit PSNR by 0.18 dB (Holm p = 0.01). The 75 objects never used in earlier experiments
+point the same way. Material Anything, a secondary baseline outside these tests, is far behind `unbake` on every metric.
+
+**DTC.** Running; results follow when all batches are done.
+
+## Setup (both sets)
+
+- **Inputs.** 100 objects per set, each baked under 8 lights; every object gets 4 of them, chosen so that every light
+  is used exactly 50 times per set (400 inputs per set). Both sets use the same 8 baking lights.
+- **Metrics.** UV maps: MAE of base color, roughness and metallic against the ground-truth PBR maps; "si3" is the base
+  color MAE after a per-channel scale fit, i.e. with overall brightness corrected. Relit renders: PSNR, SSIM and LPIPS
+  under 3 held-out environment maps that are not among the baking lights, the same 3 for both sets.
+- **Unit and tests.** Each object is one unit: its 4 bakes are averaged first. Two pre-registered primary questions,
+  each tested on base color MAE and relit PSNR with a per-object Wilcoxon signed-rank test, Holm-corrected over the 4
+  tests: `unbake` vs `supermat_fused_rm` (does UnBake add anything to SuperMat?) and `unbake` vs `unbake_unguided` (does
+  the guidance matter?). A question is confirmed if both means favor `unbake` and at least one corrected p < 0.05.
+  Everything else is secondary and uncorrected. Objects used in earlier experiments are also reported separately.
+- **Methods.** 12 variants: the method `unbake`, its ablations, TRELLIS.2 unguided and SuperMat, scored together with
+  input-as-albedo as a trivial baseline. Material Anything is a secondary baseline, run separately (Objaverse only).
+
+## Objaverse
+
+### Results
+
+Lower is better for MAE and LPIPS, higher for PSNR and SSIM.
 
 | Method | BC MAE ↓ | BC si3 ↓ | Rough. MAE ↓ | Metal. MAE ↓ | Relit PSNR ↑ | SSIM ↑ | LPIPS ↓ |
 |---|---|---|---|---|---|---|---|
@@ -26,8 +49,7 @@ Each object is one unit: its 4 bakes are averaged first. Lower is better for MAE
 
 ### Primary tests
 
-Wilcoxon signed-rank per object, Holm-corrected over these 4 tests; difference = method − `unbake` (positive MAE or
-negative PSNR: `unbake` is better).
+Difference = method − `unbake` (positive MAE or negative PSNR: `unbake` is better).
 
 | Comparison | Metric | All objects (n = 100): diff [95% CI], Holm p, method better | New objects only (n = 75) |
 |---|---|---|---|
@@ -36,8 +58,8 @@ negative PSNR: `unbake` is better).
 | `unbake_unguided` | BC MAE | +0.0046 [+0.003, +0.006], 3e-6, 30/100 | +0.0041 [+0.002, +0.006], 2e-4, 24/75 |
 | `unbake_unguided` | relit PSNR | −0.18 dB [−0.31, −0.06], 0.01, 42/100 | −0.15 dB [−0.30, −0.00], 0.14, 35/75 |
 
-On the new objects both questions stay confirmed by the pre-registered rule (both means favor `unbake`, at least one
-corrected p < 0.05); the guidance's relighting gain alone is not significant there (Holm p = 0.14).
+On the new objects both questions stay confirmed by the pre-registered rule; the guidance's relighting gain alone is
+not significant there (Holm p = 0.14).
 
 ### Secondary findings (uncorrected)
 
@@ -63,10 +85,8 @@ On the 98 shared objects, paired against `unbake` (uncorrected), it is worse on 
 on roughness, metallic and every relit metric; metallic is its weakest map. On the new objects (74 for Material
 Anything) the picture is the same.
 
-## Data, deviations and compute
+### Data, deviations and compute
 
-- **Inputs.** 100 evaluation objects, 4 of their 8 baking lights each, chosen so that every light is used exactly 50
-  times. Relit metrics use 3 held-out environment maps that were not used for baking.
 - **No failed prediction in the main run**: all 12 of its variants were scored on all 400 inputs.
 - **6 objects replaced** (owner's decision): 4 had ground truth and bakes that do not share geometry or UV layout in the
   dataset version used (f5cfa7f78fb8, a skinned mesh with a dropped root transform; ccfd2154e5c1 and bee50f8bc0d9,
@@ -84,14 +104,29 @@ Anything) the picture is the same.
   steps cut short by 6 pod restarts. Material Anything: about 46 GPU hours (6.9 min per prediction, plus setup and
   evaluation) and about 15 GB of VRAM.
 
+## DTC
+
+Running since 2026-12-31, with the same code, variants and protocol as Objaverse; Material Anything is not run.
+
+- **Objects.** All 100 DTC objects of dataset version ea335d96; 30 were used in earlier experiments (and were seen
+  when the 50/50 blend weight was chosen), so DTC is not a fully fresh test set. The 70 new objects are reported
+  separately.
+- **Batches.** 10 batches of 10 objects. Each batch downloads only the files it needs from the pinned dataset version,
+  verified by hash, and deletes them again after its predictions are archived.
+- **Interim results** are looked at after every batch on the owner's request; nothing is changed because of them.
+
+Results, deviations and compute follow when all batches are done.
+
 ## Predictions
 
 All predictions and per-batch metrics are archived in the private Hugging Face dataset `JonathanSickert/unbake-preds`,
-every file verified by size and hash after upload: 47,953 files (18.44 GB) for the main run and 3,505 files (2.25 GB)
-for Material Anything, plus a 1,019-file smoke test on 2 development objects.
+every file verified by size and hash after upload. Objaverse: 47,953 files (18.44 GB) for the main run and 3,505 files
+(2.25 GB) for Material Anything, plus a 1,019-file smoke test on 2 development objects. DTC: added batch by batch.
 
 ## Versions
 
-- Code: commit f9b2f33 for the main run, 9215849 for Material Anything, 555de1a for the statistics.
-- Dataset `JonathanSickert/unbake`: 3ef044ef1c6a0f9063cd2b7cb54a3daf2765b5cc (94 objects), 6217c0cefd6f13a933ab2fe2fcccdcaddb978b67
-  (4 replacements) and ea335d9686f07cd57cb988d2241c108319116b37 (2 replacements); the 94 are byte-identical in all three.
+- Code: commit f9b2f33 for the main runs, 9215849 for Material Anything, 555de1a for the Objaverse statistics; the
+  DTC data handling (selection from the Hub, per-batch download) is in 17b4919 and c011c96.
+- Dataset `JonathanSickert/unbake`. Objaverse: 3ef044ef1c6a0f9063cd2b7cb54a3daf2765b5cc (94 objects),
+  6217c0cefd6f13a933ab2fe2fcccdcaddb978b67 (4 replacements) and ea335d9686f07cd57cb988d2241c108319116b37 (2 replacements);
+  the 94 are byte-identical in all three. DTC: ea335d9686f07cd57cb988d2241c108319116b37.

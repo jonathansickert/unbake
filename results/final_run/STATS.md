@@ -1,6 +1,11 @@
-# objaverse: 100 objects, 400 inputs scored for every method (0 dropped)
+# UnBake final run: statistics
 
-## All objects (n = 100)
+Full tables for both evaluation sets. Each object is one unit (its 4 bakes averaged first); differences are
+method − `unbake`, per object, Wilcoxon signed-rank; the primary tests are Holm-corrected, the secondary ones are not.
+
+## Objaverse: 100 objects, 400 inputs scored for every method (0 dropped)
+
+### All objects (n = 100)
 
 | Method | BC MAE | BC si3 | rough MAE | metal MAE | relit PSNR | relit SSIM | relit LPIPS | relit MAE |
 |---|---|---|---|---|---|---|---|---|
@@ -48,7 +53,7 @@ Secondary, uncorrected, difference = method minus `unbake`
 | abl_one_seed | +0.0148 (p=5e-05) | +0.0180 (p=3.9e-12) | +0.0000 (p=1) | +0.0000 (p=1) | -0.6914 (p=4e-05) | -0.0175 (p=1.2e-07) | +0.0035 (p=4.1e-06) | +0.0054 (p=0.0028) |
 | abl_constant_rm | +0.0096 (p=0.0014) | +0.0099 (p=4.8e-06) | +0.0131 (p=0.11) | +0.0749 (p=0.00025) | -0.7451 (p=6.1e-07) | -0.0145 (p=8.6e-06) | +0.0029 (p=7.8e-05) | +0.0081 (p=2.3e-05) |
 
-## New objects only (never used before) (n = 75)
+### New objects only (never used before) (n = 75)
 
 | Method | BC MAE | BC si3 | rough MAE | metal MAE | relit PSNR | relit SSIM | relit LPIPS | relit MAE |
 |---|---|---|---|---|---|---|---|---|
@@ -95,3 +100,8 @@ Secondary, uncorrected, difference = method minus `unbake`
 | abl_ensemble_fused_rm | +0.0090 (p=0.0029) | +0.0106 (p=1.7e-07) | +0.0000 (p=1) | +0.0000 (p=1) | -0.4530 (p=0.0094) | -0.0417 (p=2.7e-10) | +0.0143 (p=3.4e-11) | +0.0031 (p=0.093) |
 | abl_one_seed | +0.0145 (p=0.001) | +0.0178 (p=2.3e-09) | +0.0000 (p=1) | +0.0000 (p=1) | -0.5023 (p=0.01) | -0.0172 (p=2.8e-05) | +0.0040 (p=2.2e-05) | +0.0035 (p=0.12) |
 | abl_constant_rm | +0.0085 (p=0.023) | +0.0096 (p=7.2e-05) | +0.0003 (p=0.79) | +0.0834 (p=4.9e-05) | -0.6394 (p=0.00016) | -0.0140 (p=0.00017) | +0.0029 (p=0.0003) | +0.0069 (p=0.00071) |
+
+## DTC
+
+Running (100 objects, 400 inputs, of which 70 objects never used in earlier experiments). The tables follow when all
+batches are done.
