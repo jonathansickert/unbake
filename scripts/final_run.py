@@ -246,7 +246,10 @@ def fetch(args):
         hf_hub_download(h["repo"], f"{h['path']}/{x}", repo_type="dataset", revision=h["revision"], local_dir=root.parent)
         assert same(x), f"{x}: downloaded file does not match the Hub"
         fetched.append(x)
-    new_objects = sorted(set(p["batches"][name]) - complete_before)
+    new_objects = set(p["batches"][name]) - complete_before
+    if record.is_file():  # fetched before (e.g. a restart): the objects downloaded then still count as downloaded
+        new_objects |= set(json.load(open(record))["downloaded_objects"])
+    new_objects = sorted(new_objects)
     write_json(record, {"repo": h["repo"], "revision": h["revision"], "files": files, "fetched": fetched,
                         "downloaded_objects": new_objects,
                         "downloaded_objects_files": [x for x in files if x.split("/")[0] in new_objects],
