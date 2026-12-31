@@ -2,7 +2,8 @@
 Bookkeeping of the final UnBake run: balanced lights, batches, verified upload, wiping, statistics
 (python scripts/final_run.py <command> --help). No model runs here; the steps of a batch are in the run primer.
 
-    plan       pick 4 of 8 lights per object, split into batches
+    plan       pick 4 of 8 lights per object, split into batches (--hub: data fetched batch by batch)
+    fetch      download and verify the files of one batch; --drop deletes them again after archiving
     preflight  check the Hugging Face repo and test one upload
     archive    check the metrics, upload a batch, verify every file, then (--wipe) delete it locally
     stats      merge the metrics of all batches: table, paired tests, Holm correction
@@ -47,6 +48,16 @@ PRIMARY = [("supermat_fused_rm", REFERENCE), ("unbake_unguided", REFERENCE)]
 OLD = """d928b3bfedbb d6aafd92c60a 58a654473132 9262dae6365a 36c371f974e7 8f924396acf4 fce7e0cc1637 f031ba1896e3
 97dd0d215fd4 687b0d72415c 3d95d9cfe60a d7ef44f7352d 93bf472ffcbe 935ab7e542cb 2691259385c3 8e4a64d3d0a5 eb1cdd64db00
 5554c97f7ed6 7fc1eee0889b 19abae83e251 bfddc9e0f161 33aaff3896c5 0858f81fb807 b11072d156ea 73168365be5f 93dc48548262""".split()
+# DTC objects the earlier experiments used (the 30 of dataset commit 3ef044ef)
+OLD += """Airplane_B09Y84Z1NB_OrangeWhiteBlue Airplane_B0B2CNHW9M_Blue Can_Toy_B01I0E4PXA_Carrots
+Can_Toy_B01I0E4PXA_Cherries_1 Can_Toy_B0B4JQS364_Beefaroni Candle_B07HHXZ2G3_GreenCabbage2
+Dino_B07SHQ9Y7B_YellowWithGreenBack_1 Hammer_1954889_Blue Hammer_B00018ADXA_Wood Hammer_B000FK3VZ6_Wood
+Hammer_B07QXMMJY1_BlackBlue Hammer_B0CMGH37WM_GreenBlack Key_B0C58S63T6_BlackRemote
+Kitchen_I1_20373206_SmallBlackCanister_1 Knife_B0CHSG2M7H_Blue Knife_B0CHSG2M7H_Yellow Marker_B000J09C06_Black_1_TU
+Shaver_B004Q3PUJI_PinkWhite Shaver_B0B6B9BW1Q_White Shaver_B0CRDZ7HD3_OceanBlue Speaker_B00KSLX5QM_Black
+Speaker_B07X3KFV3F_RedBlack Speaker_B07X3KFV3F_RedBlackControl Speaker_B0CXT42993_BlackPower Spoon_B0013NB70A_Blue
+Spoon_B09JLHYBD8_Blue Spoon_B09JLHYBD8_BluePurple TeaPot_B08HSDV7SC_GreenGoldLeaves TeaPot_B0BTH8SWHB_BlueWaves_TU
+TeaPot_B0BZ3CYTK6_PinkLines_TU""".split()
 
 
 def write_json(path, obj):
@@ -100,10 +111,21 @@ def plan(args):
     metas = {i: json.load(open(root / i / "meta.json")) for i in ids}
     lights = sorted({m["env_map"] for m in metas[ids[0]]})
     assert len(lights) == 8, lights
+    hub = None
+    if args.hub:  # only meta.json is local: the files are checked on the Hub and fetched batch by batch (fetch)
+        repo, rev = args.hub.split("@")
+        assert len(rev) == 40, "pin the dataset: --hub <repo>@<full commit hash>"
+        hub = api()
     for i, meta in metas.items():
         assert sorted(m["env_map"] for m in meta) == lights, f"{i}: not baked under the same 8 lights"
-        for f in ["pbr.glb"] + [m["name"] + ".glb" for m in meta]:
-            assert (root / i / f).is_file(), f"missing {root / i / f}"
+        need = ["pbr.glb"] + [m["name"] + ".glb" for m in meta]
+        if hub:
+            have = {f.path.split("/")[-1] for f in hub.list_repo_tree(repo, path_in_repo=f"{root.name}/{i}",
+                                                                     repo_type="dataset", revision=rev)}
+            assert set(need) <= have, f"{i}: not on the Hub at {rev[:8]}: {sorted(set(need) - have)}"
+        else:
+            for f in need:
+                assert (root / i / f).is_file(), f"missing {root / i / f}"
     chosen = assign_lights(ids, lights, args.seed)
     order, batches = list(chosen), {}
     for n in range(0, len(order), args.per_batch):
@@ -122,7 +144,8 @@ def plan(args):
     counts = {l: sum(l in c for c in chosen.values()) for l in lights}
     assert len(set(counts.values())) == 1, counts
     write_json(out / "plan.json", {"set": args.set, "seed": args.seed, "data": str(root), "lights": chosen,
-                                   "batches": batches, "uses_per_light": counts})
+                                   "batches": batches, "uses_per_light": counts,
+                                   **({"hub": {"repo": repo, "revision": rev, "path": root.name}} if hub else {})})
     print(f"{len(ids)} objects, {4 * len(ids)} inputs, {len(batches)} batches, every light used {counts[lights[0]]} times")
 
 
@@ -177,6 +200,58 @@ def upload(hub, repo, folder, target, message, tries=5):
             if n == tries - 1:
                 raise
             time.sleep(60 * 2 ** n)
+
+
+def fetch(args):
+    """Download the files one batch reads (pbr.glb and its chosen bakes) from the dataset revision pinned by plan
+    --hub into the data root, each verified by size and hash; files already there and identical are kept. With --drop
+    (only after the batch is archived and wiped): delete the objects this command downloaded, keeping their meta.json;
+    objects that were complete before are kept. Record: fetched/<batch>.json."""
+    from huggingface_hub import hf_hub_download
+    batch = Path(args.batch).resolve()
+    assert (batch / MARKER).is_file(), f"{batch} is not a batch of this run"
+    set_name, name = (batch / MARKER).read_text().strip().split("/")
+    top = batch.parent.parent
+    p = json.load(open(top / "plan.json"))
+    assert "hub" in p, "the plan was not made with --hub"
+    h, root = p["hub"], Path(p["data"])
+    record = top / "fetched" / f"{name}.json"
+    if args.drop:
+        receipt = top / "receipts" / f"{name}.json"
+        assert receipt.is_file() and json.load(open(receipt))["wiped"], f"{name} is not archived and wiped yet"
+        got = json.load(open(record))
+        for rel in got["downloaded_objects_files"]:
+            (root / rel).unlink(missing_ok=True)
+        write_json(record, {**got, "dropped": True})
+        print(f"dropped {len(got['downloaded_objects_files'])} files of {len(got['downloaded_objects'])} objects")
+        return
+    files = sorted(str(Path(os.readlink(f)).relative_to(root)) for i in p["batches"][name]
+                   for f in (batch / "data" / i).iterdir() if f.is_symlink())
+    hub = api()
+    info = {f.path: f for f in hub.get_paths_info(h["repo"], [f"{h['path']}/{x}" for x in files], repo_type="dataset",
+                                                   revision=h["revision"])}
+
+    def same(x):  # local file identical to the pinned revision
+        if not (root / x).is_file():
+            return False
+        size, sha, git = file_hashes(root / x)
+        f = info[f"{h['path']}/{x}"]
+        return f.size == size and (f.lfs.sha256 == sha if f.lfs else f.blob_id == git)
+
+    complete_before = {i for i in p["batches"][name] if (root / i / "pbr.glb").is_file()}
+    fetched = []
+    for x in files:
+        if same(x):
+            continue
+        hf_hub_download(h["repo"], f"{h['path']}/{x}", repo_type="dataset", revision=h["revision"], local_dir=root.parent)
+        assert same(x), f"{x}: downloaded file does not match the Hub"
+        fetched.append(x)
+    new_objects = sorted(set(p["batches"][name]) - complete_before)
+    write_json(record, {"repo": h["repo"], "revision": h["revision"], "files": files, "fetched": fetched,
+                        "downloaded_objects": new_objects,
+                        "downloaded_objects_files": [x for x in files if x.split("/")[0] in new_objects],
+                        "dropped": False})
+    print(f"{len(files)} files verified, {len(fetched)} downloaded; {len(new_objects)} objects were not here before")
 
 
 def preflight(args):
@@ -424,6 +499,10 @@ def main():
     p.add_argument("--count", type=int, required=True); p.add_argument("--ids", nargs="+", help="only these objects (id prefixes)")
     p.add_argument("--per-batch", type=int, default=10); p.add_argument("--seed", type=int, default=0)
     p.add_argument("--set", required=True); p.add_argument("--out", required=True)
+    p.add_argument("--hub", help="<repo>@<commit>: only meta.json is local; check the files on the Hub (then use fetch)")
+    p = sub.add_parser("fetch"); p.set_defaults(run=fetch)
+    p.add_argument("--batch", required=True); p.add_argument("--drop", action="store_true",
+                                                             help="after archiving: delete what fetch downloaded")
     p = sub.add_parser("preflight"); p.set_defaults(run=preflight)
     p.add_argument("--set", required=True); p.add_argument("--out", required=True); p.add_argument("--repo", required=True)
     p.add_argument("--create", action="store_true"); p.add_argument("--allow-public", action="store_true")
