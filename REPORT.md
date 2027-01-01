@@ -39,7 +39,7 @@ Lower is better for MAE and LPIPS, higher for PSNR and SSIM.
 | input as albedo | 0.1822 | 0.1417 | 0.2118 | 0.3824 | 16.53 | 0.7865 | 0.0472 |
 | TRELLIS.2 (unguided, 1024) | 0.1394 | 0.0926 | 0.4391 | 0.4073 | 15.11 | 0.6312 | 0.0707 |
 | SuperMat | 0.1262 | 0.0767 | 0.2255 | 0.3189 | 18.00 | 0.7736 | 0.0498 |
-| Material Anything | 0.1807 | 0.1092 | 0.2673 | 0.5095 | 14.76 | 0.6632 | 0.0698 |
+| Material Anything | 0.1744 | 0.1071 | 0.2625 | 0.5082 | 14.97 | 0.6684 | 0.0660 |
 | `supermat_fused_rm` | 0.1262 | 0.0767 | **0.1991** | **0.3076** | 18.29 | 0.7885 | 0.0473 |
 | `unbake_unguided` | 0.1146 | 0.0662 | **0.1991** | **0.3076** | 18.86 | 0.8179 | 0.0409 |
 | `unbake_no_blend` | 0.1197 | 0.0725 | **0.1991** | **0.3076** | 18.56 | 0.8173 | 0.0417 |
@@ -76,8 +76,9 @@ empty depth map; the patch skips the views that see no surface (owner's decision
 
 Over all 100 objects, paired against `unbake` (uncorrected), it is worse on every metric: base color MAE +0.064
 (p = 2e-15), si3 +0.045, roughness MAE +0.064, metallic MAE +0.201 (p = 1e-10), relit PSNR −4.06 dB (p = 9e-18), SSIM
-−0.159, LPIPS +0.027. It beats input as albedo on base color (MAE 0.181 vs 0.182, si3 0.109 vs 0.142) but falls below it
-on roughness, metallic and every relit metric; metallic is its weakest map. On the 75 new objects the picture is the same.
+−0.159, LPIPS +0.027. It beats input as albedo on base color (MAE 0.174 vs 0.182, si3 0.107 vs 0.142) but falls below it
+on roughness, metallic and every relit metric; metallic is its weakest map. On the 75 new objects it is
+also worse than `unbake` on every metric, and its base color MAE is slightly above input as albedo's (0.181 vs 0.179).
 
 ### Data, deviations and compute
 
@@ -119,7 +120,7 @@ every file verified by size and hash after upload. Objaverse: 47,953 files (18.4
 
 ## Versions
 
-- Code: commit f9b2f33 for the main runs, 9215849 for Material Anything (c77bab2 for archiving the patched rerun), 555de1a for the
+- Code: commit f9b2f33 for the main runs, 9215849 for Material Anything (c77bab2 for archiving the patched rerun), c77bab2 for the
   Objaverse statistics; the
   DTC data handling (selection from the Hub, per-batch download) is in 17b4919 and c011c96.
 - Dataset `JonathanSickert/unbake`. Objaverse: 3ef044ef1c6a0f9063cd2b7cb54a3daf2765b5cc (94 objects),
